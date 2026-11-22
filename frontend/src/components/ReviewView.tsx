@@ -230,7 +230,12 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
       {/* Fixed section: word card + buttons */}
       <div className="review-fixed">
         <div className="word-card">
-          <div className="word-display">{currentWord.word}</div>
+          <div className="word-display-row">
+            <div className="word-display">{currentWord.word}</div>
+            <button type="button" className="tts-btn" onClick={handleSpeak} title="Listen to word" aria-label="Listen to word">
+              🔊
+            </button>
+          </div>
           {(state === 'lookup' || state === 'enriched') && (
             <button className="cancel-btn" onClick={handleCancel} title="Cancel and add to vocabulary (X)" data-shortcut="X">
               ×

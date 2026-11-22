@@ -1,9 +1,7 @@
 /**
  * Enrichment API - AI-powered context, examples, and TTS.
  * 
- * Currently returns placeholders. Will eventually call:
- * - OpenAI/Claude for context and examples
- * - Google/Azure TTS for audio
+ * Context and examples currently return placeholders.
  * 
  * Supports: Chinese (zh), Japanese (ja)
  */
@@ -115,16 +113,32 @@ export async function getExample(req: ExampleRequest): Promise<ExampleResponse> 
 /**
  * Get TTS audio for text.
  * 
- * Returns a data URL or blob URL that can be played with <audio>.
- * Currently returns null (placeholder).
+ * Returns a blob URL that can be played with <audio>.
  */
 export async function getTTS(req: TTSRequest): Promise<string | null> {
-  await delay(200)
-  
-  // Placeholder - no actual audio
-  console.log(`[TTS Placeholder] Would speak: "${req.text}" in ${req.language}`)
-  return null
+  if (req.language !== 'zh') return null
+
+  let response: Response
+  try {
+    response = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: req.text }),
+    })
+  } catch {
+    throw new Error('Could not reach the local speech service. Make sure it is running.')
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: string } | null
+    throw new Error(data?.error || 'Speech request failed. Check that the local speech service is running.')
+  }
+  return URL.createObjectURL(await response.blob())
 }
+
+let activeAudio: HTMLAudioElement | null = null
+let activeAudioUrl: string | null = null
+let speechRequestId = 0
 
 /**
  * Wait until browser voices are available.
@@ -183,20 +197,61 @@ function pickVoice(
 /**
  * Play TTS audio.
  *
- * Strategy:
- * 1) If online, prefer non-local (cloud) browser voices
- * 2) If offline, prefer local voices
- * 3) For Chinese, prefer zh-TW/zh-HK when speaking traditional text
+ * Chinese uses the local Azure Speech service; Japanese uses browser speech.
  */
 export async function speak(
   text: string,
   language: Language,
   options?: SpeakOptions
 ): Promise<void> {
+  const requestId = ++speechRequestId
+  if (activeAudio) {
+    activeAudio.pause()
+    activeAudio = null
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl)
+    activeAudioUrl = null
+  }
+  if ('speechSynthesis' in window) speechSynthesis.cancel()
+
+  if (language === 'zh') {
+    try {
+      const audioUrl = await getTTS({ text, language })
+      if (!audioUrl) throw new Error('No speech audio was returned.')
+      if (requestId !== speechRequestId) {
+        URL.revokeObjectURL(audioUrl)
+        return
+      }
+      const audio = new Audio(audioUrl)
+      activeAudio = audio
+      activeAudioUrl = audioUrl
+      const releaseAudio = () => {
+        if (activeAudio === audio) {
+          activeAudio = null
+          activeAudioUrl = null
+          URL.revokeObjectURL(audioUrl)
+        }
+      }
+      audio.onended = releaseAudio
+      audio.onerror = releaseAudio
+      try {
+        await audio.play()
+      } catch (error) {
+        releaseAudio()
+        throw error
+      }
+    } catch (error) {
+      if (requestId === speechRequestId) {
+        window.alert(error instanceof Error ? error.message : 'Could not play speech audio.')
+      }
+    }
+    return
+  }
+
   if (!('speechSynthesis' in window)) return
 
   const synth = speechSynthesis
-  synth.cancel()
   await new Promise(r => setTimeout(r, 40))
 
   const voices = await getVoicesReady()

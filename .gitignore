@@ -8,6 +8,8 @@ wheels/
 
 # Virtual environments
 .venv
+.env
+.env.*
 
 # Dictionary data (large files - download separately)
 data/*.txt
@@ -18,6 +20,9 @@ data/*.u8
 # SQLite databases
 *.db
 *.sqlite
+
+# Local Anki example-rotation bookkeeping
+data/example_rotation_state.json
 
 # macOS
 .DS_Store

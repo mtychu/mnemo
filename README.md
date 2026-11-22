@@ -57,6 +57,24 @@ npm run lint
 The first browser visit loads `frontend/public/cedict.json` into IndexedDB.
 The dictionary is cached locally after that.
 
+For Chinese audio, put your Azure Speech resource key in the root `.env` file
+after `AZURE_SPEECH_KEY=` and set `AZURE_SPEECH_REGION` to your resource's
+region ID. The file is Git-ignored; do not share or commit your key. Start the
+local speech service in another terminal from the project root:
+
+```bash
+python3 -m scripts.azure_tts_server
+```
+
+Restart the Vite server after updating its proxy configuration. The app's
+Chinese listen buttons send text through the local service to Azure Speech,
+randomly choosing `zh-TW-HsiaoChenNeural` (female) or `zh-TW-YunJheNeural`
+(male). We exclude `zh-TW-HsiaoYuNeural` based on listening preference. These
+requests count toward your Azure Speech quota and require internet access.
+Audio is played in the app, not yet attached to Anki notes. Japanese playback
+still uses browser speech. Example sentences and AI enrichment remain
+placeholders.
+
 ### Python tools
 
 ```bash
@@ -66,6 +84,41 @@ uv run python scripts/download_cedict.py       # one-time dictionary download
 uv run python -m mnemo.dictionary.database      # optional SQLite cache setup
 uv run python -m mnemo.importer                 # backend importer smoke test
 ```
+
+### Azure Speech sample
+
+To try a Taiwan Mandarin voice, create an Azure Speech resource and find its
+key and region under **Keys and Endpoint** in the Azure portal. Speech requests
+may incur charges depending on your resource and usage. In a terminal, set the
+region to your resource's region ID (for example, `eastus`) and enter the key
+without echoing it or putting it in your shell history:
+
+```bash
+export AZURE_SPEECH_REGION=eastus
+read -rs AZURE_SPEECH_KEY
+export AZURE_SPEECH_KEY
+python3 scripts/azure_tts_sample.py
+```
+
+By default, the script requests both preferred voices using the same text and
+writes two WAV files under `/tmp` on Linux. Each filename contains the voice name.
+It checks for existing files before making requests and will not overwrite
+them; use `--output` to choose a different base path. Two voices mean two
+requests count toward your Azure Speech quota. If a request fails partway
+through, earlier files remain; choose a different base path for a fresh run.
+
+To try a particular voice or different text:
+
+```bash
+python3 scripts/azure_tts_sample.py --voice zh-TW-YunJheNeural \
+  --text '這家咖啡店很便宜。' --output /tmp/mnemo-yunjhe.wav
+```
+
+To choose one random voice, use `--voice random`. It chooses male or female
+with equal probability. To choose a voice explicitly, use `--voice` with
+`zh-TW-YunJheNeural` (male) or `zh-TW-HsiaoChenNeural` (female). This script
+reads environment variables rather than `.env`; remove the key from your shell
+afterward with `unset AZURE_SPEECH_KEY`.
 
 ## AnkiConnect Setup
 
@@ -139,6 +192,14 @@ collection:
 uv run python scripts/split_glyph_note_type.py
 ```
 
+Rotate example sentences on notes reviewed since the last run. Use `--sync` to
+sync before (to count reviews from other devices) and after, and `--dry-run` to
+preview. The first run only records a baseline.
+
+```bash
+uv run python scripts/rotate_glyph_examples.py --sync
+```
+
 ## Project Structure
 
 ```text
@@ -152,6 +213,7 @@ mnemo/
 │   ├── download_cedict.py
 │   ├── export_dict_json.py
 │   ├── export_anki_known_words.py
+│   ├── rotate_glyph_examples.py
 │   └── split_glyph_note_type.py
 ├── src/mnemo/                   # Original Python dictionary/import layer
 ├── data/                        # Runtime data; large files may be ignored
