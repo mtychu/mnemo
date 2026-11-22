@@ -1,5 +1,6 @@
 .import-view {
-  max-width: 480px;
+  width: 100%;
+  max-width: 760px;
   margin: 0 auto;
   min-height: 100vh;
   display: flex;
@@ -7,7 +8,7 @@
 }
 
 .import-view header {
-  padding: 16px 20px;
+  padding: 68px 20px 16px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -31,7 +32,9 @@
 
 .import-content {
   flex: 1;
-  padding: 20px;
+  width: min(100%, 600px);
+  margin: 0 auto;
+  padding: 20px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -45,13 +48,14 @@
 }
 
 .import-btn {
+  width: min(100%, 360px);
   padding: 16px 48px;
   font-size: 1.125rem;
   font-weight: 500;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--accent-on);
   cursor: pointer;
   transition: opacity 0.2s;
 }
@@ -80,7 +84,7 @@
 }
 
 .format-help {
-  margin-top: 48px;
+  margin-top: 36px;
   width: 100%;
   text-align: left;
 }
@@ -96,6 +100,7 @@
   background: var(--bg-elevated);
   padding: 16px;
   border-radius: 8px;
+  border: 1px solid var(--border);
   font-family: var(--mono);
   font-size: 0.875rem;
   color: var(--text);

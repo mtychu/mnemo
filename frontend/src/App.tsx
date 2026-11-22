@@ -6,15 +6,54 @@ import { ImportView, type ImportedWord } from './components/ImportView'
 import { ReviewView } from './components/ReviewView'
 import { WordDetail } from './components/WordDetail'
 import { AnkiImportView } from './components/AnkiImportView'
+import { GlyphPreview } from './components/GlyphPreview'
 import './App.css'
 
-type View = 'lookup' | 'import' | 'anki-import' | 'review'
+type View = 'lookup' | 'import' | 'anki-import' | 'review' | 'glyph-preview'
+type Theme = 'light' | 'dark'
+
+const THEME_STORAGE_KEY = 'mnemo-theme'
+
+function getInitialTheme(): Theme {
+  const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
+  if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
 
 // Module-level state to handle React StrictMode double-mount
 let dbInstance: IDBPDatabase<any> | null = null;
 let initPromise: Promise<void> | null = null;
 
 function App() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+  }, [theme])
+
+  const nextTheme = theme === 'light' ? 'dark' : 'light'
+
+  return (
+    <>
+      <button
+        className="theme-toggle"
+        type="button"
+        role="switch"
+        aria-label="Dark mode"
+        aria-checked={theme === 'dark'}
+        title={`Switch to ${nextTheme} theme`}
+        onClick={() => setTheme(nextTheme)}
+      >
+        <span className="theme-toggle-track" aria-hidden="true"><span /></span>
+        <span>{theme === 'dark' ? 'Dark' : 'Light'}</span>
+      </button>
+      <AppContent />
+    </>
+  )
+}
+
+function AppContent() {
   const [view, setView] = useState<View>('lookup')
   const [importedWords, setImportedWords] = useState<ImportedWord[]>([])
   const [alreadyKnownImportCount, setAlreadyKnownImportCount] = useState(0)
@@ -211,6 +250,10 @@ function App() {
     )
   }
 
+  if (view === 'glyph-preview') {
+    return <GlyphPreview onBack={() => setView('lookup')} />
+  }
+
   const refreshCardCount = async () => {
     if (!dbInstance) return
     const tx = dbInstance.transaction('cards', 'readonly')
@@ -229,6 +272,9 @@ function App() {
             <span className="card-count">{cardCount} cards</span>
           )}
         </div>
+        <button className="glyph-preview-link" onClick={() => setView('glyph-preview')}>
+          Preview Glyph card
+        </button>
       </header>
       
       <div className="search-container">

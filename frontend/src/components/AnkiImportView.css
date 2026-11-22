@@ -1,11 +1,12 @@
 .anki-import-view {
-  max-width: 560px;
+  width: 100%;
+  max-width: 760px;
   margin: 0 auto;
   min-height: 100vh;
 }
 
 .anki-import-view header {
-  padding: 16px 20px;
+  padding: 68px 20px 16px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -18,6 +19,8 @@
 }
 
 .anki-import-content {
+  width: min(100%, 600px);
+  margin: 0 auto;
   padding: 20px;
 }
 
@@ -84,7 +87,7 @@
   margin-top: 24px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-elevated);
 }
 
@@ -125,9 +128,9 @@
   padding: 14px 20px;
   margin-top: 16px;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--accent-on);
   font-size: 1rem;
   font-weight: 500;
   cursor: pointer;
@@ -235,8 +238,8 @@
 .anki-error {
   padding: 12px;
   border-radius: 8px;
-  background: rgba(220, 38, 38, 0.1);
-  color: #dc2626;
+  background: var(--danger-dim);
+  color: var(--danger);
 }
 
 .anki-success {

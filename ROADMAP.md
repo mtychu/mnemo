@@ -23,10 +23,10 @@
   - [x] Preview and validate Anki vocabulary/example fields
   - [ ] Edit definition/nuance before export
 - [ ] AnkiConnect integration
-  - [ ] Create "mnemo Vocab" note type
-  - [ ] Push local cards with correct fields
   - [x] Create language-specific `glyph-ja` and `glyph-zh` note types
-  - [ ] Decide whether/how to migrate existing `Glyph` notes after testing the new types
+  - [ ] Preview and refine the Glyph card design
+  - [ ] Push local cards to the appropriate Glyph note type
+  - [ ] Migrate existing cards to the appropriate Glyph card types
   - [ ] Sync Anki learning state before marking words as known
     - [ ] Track pushed Anki note/card IDs for local cards
     - [ ] Add words to `knownWords` only after Anki marks them learned
@@ -44,7 +44,7 @@
 - Same workflow as Chinese
 
 ### Phase 3: Grammar Cards
-- "mnemo Grammar" note type
+- "Glyph Grammar" note type
 - Production/output practice cards
 - English prompt → target sentence
 
@@ -76,15 +76,16 @@
 
 ## Note Types
 
-### mnemo Vocab (Chinese + Japanese)
-Fields: Expression, Reading, Zhuyin, Definition, Nuance, ExampleSentence, ExampleAudio, ExpressionAudio, Language, Context, Image
+### Glyph Vocabulary (Chinese + Japanese, extensible to other languages)
+Fields: Expression, Reading, Zhuyin, Definition, Nuance, ExampleSentence, ExampleAudio, ExpressionAudio, OutputPrompt, Language, Context, Image
 
 Card templates:
-1. **Listening** — Front: audio only → Back: everything
-2. **Reading** — Front: word → Back: definition + sentence
+1. **Listening** — Front: expression audio → Back: expression, reading, meaning, and example
+2. **Reading** — Front: expression → Back: reading, meaning, and example
+3. **Output** — Front: meaning or context prompt → Back: target expression and example
 
-### mnemo Grammar
+### Glyph Grammar
 Fields: GrammarPoint, EnglishPrompt, TargetSentence, Explanation, TargetAudio, Language, Context, Image
 
 Card template:
-1. **Production** — Front: English prompt → Back: target sentence + explanation
+1. **Output** — Front: English prompt → Back: target sentence + explanation

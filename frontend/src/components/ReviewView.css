@@ -1,5 +1,6 @@
 .review-view {
-  max-width: 480px;
+  width: 100%;
+  max-width: 640px;
   margin: 0 auto;
   min-height: 100vh;
   display: flex;
@@ -20,7 +21,7 @@
 
 /* Header */
 .review-header {
-  padding: 16px 20px;
+  padding: 68px 20px 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -51,7 +52,7 @@
 .review-fixed {
   flex-shrink: 0;
   padding: 20px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
 }
 
@@ -67,11 +68,21 @@
   margin-bottom: 20px;
 }
 
+.word-display-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+}
+
 .word-display {
   font-size: 4rem;
   font-weight: 500;
   color: var(--text-h);
   margin-bottom: 8px;
+  font-family: var(--cjk-serif);
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .word-context {
@@ -99,7 +110,7 @@
   font-size: 1.125rem;
   font-weight: 500;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   cursor: pointer;
   transition: transform 0.1s, opacity 0.2s;
 }
@@ -109,13 +120,13 @@
 }
 
 .action-btn.known {
-  background: #22c55e;
+  background: var(--success);
   color: white;
 }
 
 .action-btn.lookup {
   background: var(--accent);
-  color: white;
+  color: var(--accent-on);
 }
 
 /* Lookup action buttons */
@@ -130,7 +141,7 @@
   font-size: 1rem;
   font-weight: 500;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--bg-elevated);
   color: var(--text-h);
   cursor: pointer;
@@ -282,9 +293,9 @@ button[data-shortcut]:focus-visible::after {
 
 /* Example prompt (reading with context) */
 .example-prompt {
-  background: transparent;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 20px;
   margin-bottom: 24px;
   text-align: center;
@@ -367,7 +378,8 @@ button[data-shortcut]:focus-visible::after {
 .section {
   padding: 16px;
   background: var(--bg-elevated);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   margin-bottom: 12px;
   text-align: left;
 }
@@ -429,7 +441,8 @@ button[data-shortcut]:focus-visible::after {
 /* Enrichment cards */
 .enrichment-card {
   background: var(--bg-elevated);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   padding: 16px;
   margin-bottom: 12px;
   text-align: left;
@@ -550,9 +563,9 @@ button[data-shortcut]:focus-visible::after {
   font-size: 1.125rem;
   font-weight: 500;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--accent-on);
   cursor: pointer;
 }
 

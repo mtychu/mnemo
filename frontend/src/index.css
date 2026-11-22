@@ -1,22 +1,54 @@
 :root {
-  /* Dark mode only */
-  --text: #9ca3af;
-  --text-h: #f3f4f6;
-  --text-muted: #6b7280;
-  --bg: #0f0f0f;
-  --bg-elevated: #1a1a1a;
-  --border: #2a2a2a;
-  --accent: #a78bfa;
-  --accent-dim: rgba(167, 139, 250, 0.15);
-
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
+  --cjk-serif: 'Noto Serif CJK JP', 'Yu Mincho', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
 
   font: 16px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --text: #344d44;
+  --text-h: #173a35;
+  --text-muted: #65796f;
+  --bg: #e8eee6;
+  --bg-elevated: #f1f5ec;
+  --border: #c9d6c9;
+  --accent: #25735d;
+  --accent-dim: rgba(37, 115, 93, 0.14);
+  --accent-on: #ffffff;
+  --success: #347d5d;
+  --success-dim: rgba(52, 125, 93, 0.13);
+  --danger: #a63f35;
+  --danger-dim: rgba(166, 63, 53, 0.1);
+  --overlay: rgba(23, 58, 53, 0.42);
+  --shadow: rgba(23, 58, 53, 0.1);
+}
+
+:root[data-theme='dark'] {
   color-scheme: dark;
+  --text: #c6d3cb;
+  --text-h: #eff4eb;
+  --text-muted: #93a69b;
+  --bg: #121a17;
+  --bg-elevated: #1d2924;
+  --border: #384b41;
+  --accent: #82bd9e;
+  --accent-dim: rgba(130, 189, 158, 0.16);
+  --accent-on: #13231b;
+  --success: #31835d;
+  --success-dim: rgba(74, 160, 116, 0.18);
+  --danger: #f08e7f;
+  --danger-dim: rgba(240, 142, 127, 0.12);
+  --overlay: rgba(0, 0, 0, 0.66);
+  --shadow: rgba(0, 0, 0, 0.28);
+}
+
+:root {
   color: var(--text);
   background: var(--bg);
-  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -25,8 +57,33 @@
 
 body {
   margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background-color: var(--bg);
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 #root {
   min-height: 100svh;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+::selection {
+  color: var(--text-h);
+  background: var(--accent-dim);
 }
