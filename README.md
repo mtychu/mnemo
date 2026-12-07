@@ -19,7 +19,14 @@ directions.
 3. Optionally put context in the second column.
 4. Words already in the browser's known-word store are filtered out.
 5. Review unfamiliar words one at a time.
-6. Look up definitions, inspect the example, and add a local card when needed.
+6. Look up the word and select all matching meanings. Chinese definitions are
+  shown first when available; expand `EN` for English definitions when needed.
+  English-only dictionary results are shown directly. The first example is
+  selected by default, and usage notes remain optional.
+
+The undo button reverses review actions within the current session, including
+known-word changes and saved drafts. Cached audio and generated content remain
+available; undo history is cleared when leaving the review.
 
 ### Anki import
 
@@ -57,6 +64,21 @@ npm run lint
 The first browser visit loads `frontend/public/cedict.json` into IndexedDB.
 The dictionary is cached locally after that.
 
+For Chinese-language definitions, download the Ministry of Education's Revised
+Mandarin Chinese Dictionary from the project root:
+
+```bash
+python3 -m scripts.download_moe_dictionary
+```
+
+In **Import**, choose **Import MOE dictionary** and select
+`data/moe-dictionary.json`. This adds entries without replacing existing cards,
+known words, or CC-CEDICT. The dictionary file is large and Git-ignored. Its
+text is published by Taiwan's Ministry of Education under
+[CC BY-ND 3.0 Taiwan](https://creativecommons.org/licenses/by-nd/3.0/tw/);
+the machine-readable source is [g0v/moedict-data](https://github.com/g0v/moedict-data).
+The original definition text is retained. Browser data is local to each origin.
+
 For Chinese audio, put your Azure Speech resource key in the root `.env` file
 after `AZURE_SPEECH_KEY=` and set `AZURE_SPEECH_REGION` to your resource's
 region ID. The file is Git-ignored; do not share or commit your key. Start the
@@ -71,9 +93,41 @@ Chinese listen buttons send text through the local service to Azure Speech,
 randomly choosing `zh-TW-HsiaoChenNeural` (female) or `zh-TW-YunJheNeural`
 (male). We exclude `zh-TW-HsiaoYuNeural` based on listening preference. These
 requests count toward your Azure Speech quota and require internet access.
+The app caches audio for each exact text in browser Cache Storage, so replaying
+it uses the same recording and voice without another request. There is no
+automatic clip-count limit; storage usage grows with the requested audio.
+Browser storage may be cleared or evicted, and is specific to the browser
+profile and origin. It is not a permanent backup. If storage is unavailable,
+audio is cached in memory only for the current session.
 Audio is played in the app, not yet attached to Anki notes. Japanese playback
-still uses browser speech. Example sentences and AI enrichment remain
-placeholders.
+still uses browser speech.
+
+For on-demand AI card enrichment in the Chinese review queue, add
+`AZURE_LUNA_KEY` to the root `.env` file. The default Responses endpoint is
+`https://mnemo-ai.services.ai.azure.com/openai/v1/responses`, using model
+`gpt-6-luna`. Override these with `AZURE_LUNA_ENDPOINT` or
+`AZURE_LUNA_DEPLOYMENT` if your Azure resource uses a different endpoint or
+deployment name. Restart the local Python service after changing `.env`.
+Dictionary lookup uses local sources first. If no entry is found, the service
+requests Chinese definitions from Azure. Choosing **I don't know this** plays
+the word and automatically requests two Traditional Taiwan Mandarin examples;
+the word, available dictionary definitions, and imported context are sent to
+Azure. During lookup, the Nuance card's `EN` and `TL` expanders request English
+and Chinese notes independently; neither is requested until expanded. Results
+are stored in IndexedDB by request and reused on later visits in the same
+browser profile and origin. Pinyin and Zhuyin are generated locally, using
+dictionary readings for the vocabulary and its occurrences in examples when
+available. Multiple dictionary readings are displayed as possibilities; before
+saving, selected meanings must agree on one pronunciation. Other automatically
+inferred sentence readings may still need review for ambiguous characters.
+The Azure key stays in the local service and is never
+sent to the browser. Model requests may incur charges. Japanese and WordDetail
+enrichment are not connected to this service yet.
+
+Each example card reveals its reading first; expand `EN` within that reading
+to request an English translation. English definitions use local dictionary
+entries when available. A separate Azure request is available only if no
+dictionary definitions were found at all.
 
 ### Python tools
 
@@ -225,12 +279,13 @@ mnemo/
 ## Important Current Limitations
 
 - Local **Add card** creates an IndexedDB draft; it does not yet push to Anki.
-- The current review flow marks a word known provisionally when a local card is
-  added. The intended future behavior is to mark it known only after Anki
-  reports that its card is learned.
+- Saving a local card draft does not mark the word known. Synchronizing known
+  status from learned Anki cards is a future step.
 - Example-derived Anki words have no individual Anki card IDs. They are known
   through provenance from a learned example, not through card synchronization.
-- Enrichment and TTS implementations contain placeholders.
+- Adding a local card stores a draft in IndexedDB; it does not yet create a
+  `glyph-zh` note in Anki. Generated examples and usage notes are retained in
+  the local draft.
 - IndexedDB is a local cache, not a shared account database.
 
 ## License
