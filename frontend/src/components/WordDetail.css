@@ -94,6 +94,16 @@
   opacity: 1;
 }
 
+.word-detail .tts-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.word-detail .tts-btn:disabled,
+.word-detail .tts-inline:disabled {
+  cursor: wait;
+}
+
 /* Sections */
 .section {
   margin-bottom: 20px;
@@ -134,6 +144,16 @@
 
 .definitions li {
   margin-bottom: 6px;
+}
+
+.word-detail .definitions li:lang(zh-Hant) {
+  font-size: 1.2rem;
+  line-height: 1.7;
+}
+
+.word-detail .example-section .sentence:lang(zh-Hant) {
+  font-size: 1.35rem;
+  line-height: 1.6;
 }
 
 /* Context */

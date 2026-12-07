@@ -250,6 +250,11 @@ header h1 {
   margin-bottom: 4px;
 }
 
+.definitions li:lang(zh-Hant) {
+  font-size: 1.2rem;
+  line-height: 1.7;
+}
+
 .definitions li:last-child {
   margin-bottom: 0;
 }

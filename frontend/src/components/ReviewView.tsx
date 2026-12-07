@@ -1,10 +1,16 @@
-import { useState, useEffect } from 'react'
-import { search, addKnownWord } from '../db/dictionary'
+import { useState, useEffect, useRef } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
+import { Check, ChevronRight, Undo2 } from 'lucide-react'
+import { lookupWithVariants } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './ImportView'
-import { getContext, getExample, speak, type ContextResponse, type ExampleResponse } from '../api/enrichment'
-import { addCard, createCardFromEntry, hasCard } from '../db/cards'
+import { getEnrichment, type ContentLanguage, type EnrichmentTask, type ExampleResponse } from '../api/enrichment'
+import { getChinesePronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
+import { useSpeech } from '../api/useSpeech'
+import { createCardFromEntry, saveCardWithUndo } from '../db/cards'
+import { markKnownForReview, restoreReviewChange, type ReviewChange } from '../db/reviewUndo'
+import { defaultExample, groupMeanings, type SenseChoice } from './reviewLogic'
 import './ReviewView.css'
 
 interface ReviewViewProps {
@@ -14,7 +20,108 @@ interface ReviewViewProps {
   onDone: () => void
 }
 
-type ReviewState = 'prompt' | 'lookup' | 'enriched' | 'done'
+type ReviewState = 'prompt' | 'lookup' | 'done'
+type NuanceValues = Record<ContentLanguage, string | null>
+type NuanceOpen = Record<ContentLanguage, boolean>
+
+interface ReviewSnapshot {
+  index: number
+  state: ReviewState
+  results: DictEntry[]
+  senseChoices: SenseChoice[]
+  englishDefinitions: string[] | null
+  englishError: string | null
+  dictionaryMiss: boolean | null
+  selectedSenseKeys: string[]
+  knownCount: number
+  lookupCount: number
+  generatedExamples: ExampleResponse[]
+  translations: Record<string, string>
+  translationErrors: Record<string, string>
+  preferredExample: number | null
+  exampleDefinition: string
+  exampleError: string | null
+  loadingExamples: boolean
+  nuances: NuanceValues
+  nuanceOpen: NuanceOpen
+  error: string | null
+}
+
+interface ReviewUndoStep {
+  snapshot: ReviewSnapshot
+  change?: ReviewChange
+}
+
+function handleCardClick(event: MouseEvent<HTMLElement>, select: () => void) {
+  const target = event.target as HTMLElement
+  if (target.closest?.('button, summary, details, a, input, textarea')) return
+  const selection = window.getSelection?.()
+  if (selection && !selection.isCollapsed && selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(event.currentTarget)) return
+  select()
+}
+
+function PronunciationDetails({ text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadings, children }: {
+  text: string
+  dictionaryReading?: string
+  dictionaryDb?: IDBPDatabase<any>
+  sentenceWord?: string
+  sentenceReadings?: string[]
+  children?: ReactNode
+}) {
+  const [readings, setReadings] = useState<ChinesePronunciation[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [readingError, setReadingError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const sentenceReadingsKey = JSON.stringify(sentenceReadings ?? [])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    setReadingError(null)
+    setReadings(null)
+    const resolveReadings = async () => {
+      if (dictionaryDb) {
+        const entries = await lookupWithVariants(dictionaryDb, text)
+        const dictionaryReadings = await getDictionaryPronunciations(entries.map(entry => entry.p))
+        return dictionaryReadings.length ? dictionaryReadings : [await getChinesePronunciation(text)]
+      }
+      if (sentenceWord) return getSentencePronunciations(text, sentenceWord, JSON.parse(sentenceReadingsKey) as string[])
+      return [await getChinesePronunciation(text, dictionaryReading)]
+    }
+    void resolveReadings().then(result => {
+      if (active) setReadings(result)
+    }).catch(requestError => {
+      if (active) setReadingError(requestError instanceof Error ? requestError.message : 'Could not load pronunciation.')
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [open, text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadingsKey, attempt])
+
+  return (
+    <details className="reveal-details reading-reveal" open={open}>
+      <summary aria-label="Show Pinyin and Zhuyin" title="Pinyin and Zhuyin" onClick={event => {
+        event.preventDefault()
+        setOpen(previous => !previous)
+      }}>
+        <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">ㄅ</span>
+      </summary>
+      <div className="reveal-content">
+        {loading && <p>Loading reading…</p>}
+        {readings && readings.length > 1 && <p>Possible readings</p>}
+        {readings?.map(reading => (
+          <div className="pronunciation-reading" key={`${reading.pinyin}:${reading.zhuyin}`}>
+            <p>{reading.pinyin}</p><p lang="zh-Bopo">{reading.zhuyin}</p>
+          </div>
+        ))}
+        {readingError && <p role="alert">{readingError} <button type="button" onClick={() => setAttempt(previous => previous + 1)}>Retry</button></p>}
+        {children}
+      </div>
+    </details>
+  )
+}
 
 /**
  * Review imported words one at a time.
@@ -27,119 +134,413 @@ type ReviewState = 'prompt' | 'lookup' | 'enriched' | 'done'
  * 5. "Got it" to continue
  */
 export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewProps) {
+  const { play, loadingText } = useSpeech()
   const [currentIndex, setCurrentIndex] = useState(0)
   const [state, setState] = useState<ReviewState>('prompt')
   const [results, setResults] = useState<DictEntry[]>([])
+  const [senseChoices, setSenseChoices] = useState<SenseChoice[]>([])
+  const [englishDefinitions, setEnglishDefinitions] = useState<string[] | null>(null)
+  const [englishLoading, setEnglishLoading] = useState(false)
+  const [englishError, setEnglishError] = useState<string | null>(null)
+  const [dictionaryMiss, setDictionaryMiss] = useState<boolean | null>(null)
+  const [selectedSenseKeys, setSelectedSenseKeys] = useState<string[]>([])
   const [knownCount, setKnownCount] = useState(0)
   const [lookupCount, setLookupCount] = useState(0)
-  
-  // Enrichment state
-  const [contextData, setContextData] = useState<ContextResponse | null>(null)
-  const [exampleData, setExampleData] = useState<ExampleResponse | null>(null)
-  const [loadingEnrichment, setLoadingEnrichment] = useState(false)
+  const [generatedExamples, setGeneratedExamples] = useState<ExampleResponse[]>([])
+  const [translations, setTranslations] = useState<Record<string, string>>({})
+  const [translationLoading, setTranslationLoading] = useState<Record<string, boolean>>({})
+  const [translationErrors, setTranslationErrors] = useState<Record<string, string>>({})
+  const [preferredExample, setPreferredExample] = useState<number | null>(null)
+  const [exampleDefinition, setExampleDefinition] = useState('')
+  const [loadingExamples, setLoadingExamples] = useState(false)
+  const [exampleError, setExampleError] = useState<string | null>(null)
+  const [nuances, setNuances] = useState<NuanceValues>({ en: null, zh: null })
+  const [nuanceOpen, setNuanceOpen] = useState<NuanceOpen>({ en: false, zh: false })
+  const [nuanceErrors, setNuanceErrors] = useState<NuanceValues>({ en: null, zh: null })
+  const [nuanceLoading, setNuanceLoading] = useState<ContentLanguage | null>(null)
+  const [loadingLookup, setLoadingLookup] = useState(false)
+  const [loadingTask, setLoadingTask] = useState<EnrichmentTask | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [undoing, setUndoing] = useState(false)
+  const [canUndo, setCanUndo] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const requestId = useRef(0)
+  const history = useRef<ReviewUndoStep[]>([])
+  const restoredNuance = useRef<{ word: string; definitions: string; values: NuanceValues; open: NuanceOpen } | null>(null)
 
   const currentWord = words[currentIndex]
   const progress = ((currentIndex) / words.length) * 100
+  const { target: targetChoices, localEnglish: dictionaryEnglishChoices, english: englishChoices, selectable } = groupMeanings(senseChoices, englishDefinitions)
+  const hasDictionaryDefinitions = senseChoices.some(choice => choice.entry !== null)
+  const selectedSenses = selectable.filter(choice => selectedSenseKeys.includes(choice.key))
+  const selectedDefinitions = selectedSenses.map(choice => choice.definition).join('; ')
+  const readingEntries = selectedSenses.length > 0 && selectedSenses.every(choice => choice.entry?.p?.trim())
+    ? selectedSenses.map(choice => choice.entry as DictEntry)
+    : results
+  const exampleReadings = readingEntries.every(entry => entry.p?.trim()) ? readingEntries.map(entry => entry.p) : []
 
-  // Reset state when word changes
-  useEffect(() => {
+  const resetWord = () => {
     setState('prompt')
     setResults([])
-    setContextData(null)
-    setExampleData(null)
-  }, [currentIndex])
-
-  const handleKnown = async () => {
-    await addKnownWord(db, currentWord.word, currentWord.word, currentWord.word, 'review')
-    setKnownCount(k => k + 1)
-    goNext()
+    setSenseChoices([])
+    setEnglishDefinitions(null)
+    setEnglishLoading(false)
+    setEnglishError(null)
+    setDictionaryMiss(null)
+    setSelectedSenseKeys([])
+    setGeneratedExamples([])
+    setTranslations({})
+    setTranslationLoading({})
+    setTranslationErrors({})
+    setPreferredExample(null)
+    setExampleDefinition('')
+    setExampleError(null)
+    setLoadingExamples(false)
+    setNuances({ en: null, zh: null })
+    setNuanceOpen({ en: false, zh: false })
+    setNuanceErrors({ en: null, zh: null })
+    setNuanceLoading(null)
+    setError(null)
   }
 
-  const handleCancel = async () => {
-    await addKnownWord(db, currentWord.word, currentWord.word, currentWord.word, 'review-cancelled')
-    goNext()
+  const captureSnapshot = (): ReviewSnapshot => ({
+    index: currentIndex,
+    state,
+    results,
+    senseChoices,
+    englishDefinitions,
+    englishError,
+    dictionaryMiss,
+    selectedSenseKeys,
+    knownCount,
+    lookupCount,
+    generatedExamples,
+    translations,
+    translationErrors,
+    preferredExample,
+    exampleDefinition,
+    exampleError,
+    loadingExamples,
+    nuances,
+    nuanceOpen,
+    error,
+  })
+
+  const rememberAction = (snapshot: ReviewSnapshot, change?: ReviewChange) => {
+    history.current.push({ snapshot, change })
+    setCanUndo(true)
+  }
+
+  const handleUndo = async () => {
+    const step = history.current.at(-1)
+    if (!step || undoing || saving || loadingTask || englishLoading || Object.values(translationLoading).some(Boolean)) return
+    setUndoing(true)
+    try {
+      if (step.change) await restoreReviewChange(db, step.change)
+      requestId.current += 1
+      history.current.pop()
+      setCanUndo(history.current.length > 0)
+      const previous = step.snapshot
+      setCurrentIndex(previous.index)
+      setState(previous.state)
+      setResults(previous.results)
+      setSenseChoices(previous.senseChoices)
+      setEnglishDefinitions(previous.englishDefinitions)
+      setEnglishError(previous.englishError)
+      setEnglishLoading(false)
+      setDictionaryMiss(previous.dictionaryMiss)
+      setSelectedSenseKeys(previous.selectedSenseKeys)
+      setKnownCount(previous.knownCount)
+      setLookupCount(previous.lookupCount)
+      setGeneratedExamples(previous.generatedExamples)
+      setTranslations(previous.translations)
+      setTranslationLoading({})
+      setTranslationErrors(previous.translationErrors)
+      setPreferredExample(previous.preferredExample)
+      setExampleDefinition(previous.exampleDefinition)
+      setExampleError(previous.loadingExamples ? 'Examples were still loading. Retry to finish.' : previous.exampleError)
+      setLoadingExamples(false)
+      setLoadingLookup(false)
+      restoredNuance.current = {
+        word: words[previous.index].word,
+        definitions: groupMeanings(previous.senseChoices, previous.englishDefinitions).selectable
+          .filter(choice => previous.selectedSenseKeys.includes(choice.key))
+          .map(choice => choice.definition).join('; ') || previous.exampleDefinition,
+        values: previous.nuances,
+        open: previous.nuanceOpen,
+      }
+      setNuances(previous.nuances)
+      setNuanceOpen(previous.nuanceOpen)
+      setNuanceErrors({ en: null, zh: null })
+      setNuanceLoading(null)
+      setError(previous.error)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not undo the last action.')
+    } finally {
+      setUndoing(false)
+    }
+  }
+
+  useEffect(() => {
+    const restored = restoredNuance.current
+    restoredNuance.current = null
+    const definition = selectedDefinitions || exampleDefinition
+    if (restored && restored.word === currentWord.word && restored.definitions === definition) {
+      setNuances(restored.values)
+      setNuanceOpen(restored.open)
+      return
+    }
+    setNuances({ en: null, zh: null })
+    setNuanceOpen({ en: false, zh: false })
+    setNuanceErrors({ en: null, zh: null })
+  }, [currentWord.word, currentWord.context, selectedDefinitions, exampleDefinition])
+
+  const handleKnown = async () => {
+    if (saving || undoing) return
+    const snapshot = captureSnapshot()
+    setSaving(true)
+    setError(null)
+    try {
+      const change = await markKnownForReview(db, currentWord.word)
+      rememberAction(snapshot, change)
+      setKnownCount(k => k + 1)
+      goNext()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not mark the word known.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const loadExamples = async (definition: string, activeRequest: number) => {
+    setLoadingExamples(true)
+    setExampleError(null)
+    try {
+      const result = await getEnrichment(db, {
+        word: currentWord.word,
+        task: 'examples',
+        definition,
+        userContext: currentWord.context,
+        language: 'zh',
+        exampleCount: 2,
+        includeTranslation: false,
+      })
+      if (activeRequest !== requestId.current) return
+      if (result.examples?.length !== 2) throw new Error('Expected two example sentences.')
+      setGeneratedExamples(result.examples)
+      setPreferredExample(defaultExample(result.examples))
+    } catch (requestError) {
+      if (activeRequest === requestId.current) {
+        setExampleError(requestError instanceof Error ? requestError.message : 'Could not generate examples.')
+      }
+    } finally {
+      if (activeRequest === requestId.current) setLoadingExamples(false)
+    }
   }
 
   const handleLookup = async () => {
-    const found = await search(db, currentWord.word, 10)
-    setResults(found)
-    setLookupCount(l => l + 1)
-    
-    // Fetch example immediately for lookup view
-    try {
-      const example = await getExample({
-        word: currentWord.word,
-        language: 'zh',
-        difficulty: 'intermediate'
-      })
-      setExampleData(example)
-    } catch (err) {
-      console.error('Failed to fetch example:', err)
-    }
-    
+    if (state === 'prompt') rememberAction(captureSnapshot())
+    const activeRequest = ++requestId.current
+    void play(currentWord.word, 'zh')
     setState('lookup')
+    setLookupCount(l => l + 1)
+    setError(null)
+    setLoadingLookup(true)
+    try {
+      const exact = await lookupWithVariants(db, currentWord.word)
+      if (activeRequest !== requestId.current) return
+      let choices = exact.flatMap((entry, entryIndex) => entry.d.map((definition, definitionIndex) => ({
+        key: `${entry.t}|${entry.s}|${entryIndex}|${definitionIndex}`,
+        entry: entry as DictEntry | null,
+        definition,
+      })))
+      setDictionaryMiss(choices.length === 0)
+      choices.sort((first, second) => Number(second.entry?.definitionLanguage === 'zh') - Number(first.entry?.definitionLanguage === 'zh'))
+      setResults(exact)
+      setSenseChoices(choices)
+      if (choices.length === 0) {
+        try {
+          const result = await getEnrichment(db, {
+            word: currentWord.word,
+            task: 'definitions',
+            language: 'zh',
+            userContext: currentWord.context,
+          })
+          if (!result.definitions?.length) throw new Error('No Chinese definition was returned.')
+          const aiChoices = result.definitions.map((definition, index) => ({
+            key: `ai:zh:${index}`,
+            entry: null,
+            definition,
+          }))
+          choices = [...aiChoices, ...choices]
+        } catch (requestError) {
+          if (activeRequest !== requestId.current) return
+          setError(requestError instanceof Error ? requestError.message : 'Chinese definition lookup failed.')
+        }
+      }
+      if (activeRequest !== requestId.current) return
+      setResults(exact)
+      setSenseChoices(choices)
+      const chineseChoices = choices.filter(choice => !choice.entry || choice.entry.definitionLanguage === 'zh')
+      const visibleChoices = chineseChoices.length ? chineseChoices : choices
+      setSelectedSenseKeys(visibleChoices.length ? [visibleChoices[0].key] : [])
+      const definition = choices.map(choice => choice.definition).join('; ').slice(0, 500)
+      setExampleDefinition(definition)
+      if (choices.length) void loadExamples(definition, activeRequest)
+    } catch (requestError) {
+      if (activeRequest === requestId.current) {
+        setError(requestError instanceof Error ? requestError.message : 'Dictionary lookup failed.')
+      }
+    } finally {
+      if (activeRequest === requestId.current) setLoadingLookup(false)
+    }
   }
 
-  const handleMoreContext = async () => {
-    setLoadingEnrichment(true)
-    
-    // Get definitions from results for context
-    const definitions = results.length > 0 
-      ? results[0].d 
-      : []
-    
-    // Fetch context and example in parallel
-    const [context, example] = await Promise.all([
-      getContext({
+  const handleEnglishDefinitions = async () => {
+    if (hasDictionaryDefinitions || dictionaryEnglishChoices.length || englishDefinitions || englishLoading) return
+    const activeRequest = requestId.current
+    setEnglishLoading(true)
+    setEnglishError(null)
+    try {
+      const result = await getEnrichment(db, {
         word: currentWord.word,
-        language: 'zh',  // TODO: detect or let user choose
-        definitions,
-        userContext: currentWord.context
-      }),
-      getExample({
-        word: currentWord.word,
-        language: 'zh',
-        difficulty: 'intermediate'
+        task: 'definitions',
+        language: 'en',
+        userContext: currentWord.context,
       })
-    ])
-    
-    setContextData(context)
-    setExampleData(example)
-    setLoadingEnrichment(false)
-    setState('enriched')
+      if (activeRequest !== requestId.current) return
+      if (!result.definitions?.length) throw new Error('No English definition was returned.')
+      setEnglishDefinitions(result.definitions)
+    } catch (requestError) {
+      if (activeRequest === requestId.current) {
+        setEnglishError(requestError instanceof Error ? requestError.message : 'English definition lookup failed.')
+      }
+    } finally {
+      if (activeRequest === requestId.current) setEnglishLoading(false)
+    }
   }
 
-  const handleSpeak = () => {
-    speak(currentWord.word, 'zh')
+  const handleNuance = async (language: ContentLanguage) => {
+    if (loadingTask || saving || undoing || loadingLookup) return
+    setLoadingTask('nuance')
+    setNuanceLoading(language)
+    setNuanceErrors(previous => ({ ...previous, [language]: null }))
+    try {
+      const result = await getEnrichment(db, {
+        word: currentWord.word,
+        task: 'nuance',
+        definition: (selectedDefinitions || exampleDefinition).slice(0, 500),
+        userContext: currentWord.context,
+        language,
+      })
+      if (!result.nuance) throw new Error('No usage note was returned.')
+      setNuances(previous => ({ ...previous, [language]: result.nuance ?? null }))
+    } catch (requestError) {
+      setNuanceErrors(previous => ({
+        ...previous,
+        [language]: requestError instanceof Error ? requestError.message : 'Could not generate usage note.',
+      }))
+    } finally {
+      setNuanceLoading(null)
+      setLoadingTask(null)
+    }
   }
 
-  const handleSpeakSentence = () => {
-    if (exampleData?.sentence) {
-      speak(exampleData.sentence, 'zh')
+  const handleTranslation = async (sentence: string) => {
+    if (translations[sentence] || translationLoading[sentence]) return
+    const activeRequest = requestId.current
+    setTranslationLoading(previous => ({ ...previous, [sentence]: true }))
+    setTranslationErrors(previous => ({ ...previous, [sentence]: '' }))
+    try {
+      const result = await getEnrichment(db, {
+        word: currentWord.word,
+        task: 'translate_example',
+        sentence,
+        language: 'en',
+      })
+      if (activeRequest === requestId.current && result.translation) {
+        setTranslations(previous => ({ ...previous, [sentence]: result.translation as string }))
+      }
+    } catch (requestError) {
+      if (activeRequest === requestId.current) {
+        setTranslationErrors(previous => ({
+          ...previous,
+          [sentence]: requestError instanceof Error ? requestError.message : 'Translation failed.',
+        }))
+      }
+    } finally {
+      if (activeRequest === requestId.current) setTranslationLoading(previous => ({ ...previous, [sentence]: false }))
     }
   }
 
   const handleAddCard = async () => {
-    const entry = results[0]
-
-    if (entry && !(await hasCard(db, entry.t))) {
-      const card = createCardFromEntry(entry, {
-        example: exampleData ?? undefined,
-        userContext: currentWord.context,
-      })
-      await addCard(db, card)
+    if (saving || undoing || !selectedSenses.length || preferredExample === null || generatedExamples.length !== 2) return
+    const snapshot = captureSnapshot()
+    const entry = selectedSenses.find(choice => choice.entry)?.entry ?? {
+      t: currentWord.word,
+      s: currentWord.word,
+      p: '',
+      d: senseChoices.filter(choice => choice.entry === null).map(choice => choice.definition),
     }
 
-    await addKnownWord(db, currentWord.word, currentWord.word, currentWord.word, 'card')
-    goNext()
+    setSaving(true)
+    setError(null)
+    try {
+      const applicableReadings = await getDictionaryPronunciations(exampleReadings)
+      if (applicableReadings.length > 1) {
+        throw new Error('The selected meanings have different pronunciations. Select meanings with one reading before saving.')
+      }
+      const [wordReading, examples] = await Promise.all([
+        applicableReadings.length === 1
+          ? Promise.resolve(applicableReadings[0])
+          : getChinesePronunciation(entry.t, entry.p || undefined),
+        Promise.all(generatedExamples.map(async example => ({
+          ...example,
+          translation: translations[example.sentence] ?? example.translation,
+          ...(await getSentencePronunciations(example.sentence, currentWord.word, exampleReadings))[0],
+        }))),
+      ])
+      const card = createCardFromEntry({
+        ...entry,
+        t: currentWord.word === entry.s ? entry.t : currentWord.word,
+        d: selectedSenses.map(choice => choice.definition),
+      }, {
+        pinyin: wordReading.pinyin,
+        zhuyin: wordReading.zhuyin,
+        dictionarySources: [...new Set(selectedSenses.map(choice => choice.entry?.source).filter((source): source is string => Boolean(source)))],
+        context: nuances.en || nuances.zh ? { nuance: nuances.en ?? nuances.zh ?? '', collocations: [], notes: '' } : undefined,
+        nuanceTranslations: nuances.en || nuances.zh ? {
+          ...(nuances.en ? { en: nuances.en } : {}),
+          ...(nuances.zh ? { zh: nuances.zh } : {}),
+        } : undefined,
+        examples,
+        example: examples[preferredExample],
+        userContext: currentWord.context,
+      })
+      const change = await saveCardWithUndo(db, card)
+      rememberAction(snapshot, change)
+      goNext()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not save card draft.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const goNext = () => {
+    requestId.current += 1
+    restoredNuance.current = null
+    resetWord()
     if (currentIndex < words.length - 1) {
       setCurrentIndex(i => i + 1)
     } else {
       setState('done')
     }
+  }
+
+  const handleSkip = () => {
+    rememberAction(captureSnapshot())
+    goNext()
   }
 
   useEffect(() => {
@@ -150,31 +551,19 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
         || target?.tagName === 'SELECT'
         || target?.isContentEditable
 
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return
+      if (isTyping || target?.closest('button, summary') || saving || undoing || loadingTask || Object.values(translationLoading).some(Boolean) || loadingLookup || event.metaKey || event.ctrlKey || event.altKey) return
 
       switch (event.key.toLowerCase()) {
         case 'k':
           if (state === 'prompt') void handleKnown()
           break
         case 'l':
-          if (state === 'prompt') {
-            void handleLookup()
-          } else if (state === 'lookup' || state === 'enriched') {
-            void handleAddCard()
-          }
+          if (state === 'prompt') void handleLookup()
           break
         case 'enter':
-          if (state === 'lookup' || state === 'enriched') {
+          if (state === 'lookup' && selectedSenses.length > 0 && preferredExample !== null && generatedExamples.length === 2) {
             event.preventDefault()
             void handleAddCard()
-          }
-          break
-        case 'x':
-          if (state === 'lookup' || state === 'enriched') void handleCancel()
-          break
-        case 'm':
-          if ((state === 'lookup' || state === 'enriched') && !loadingEnrichment) {
-            void handleMoreContext()
           }
           break
       }
@@ -182,7 +571,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
 
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [state, loadingEnrichment, currentWord.word])
+  }, [state, currentIndex, selectedSenseKeys, generatedExamples, preferredExample, nuances, nuanceOpen, translations, saving, undoing, loadingTask, translationLoading, loadingLookup])
 
   // Done screen
   if (state === 'done') {
@@ -190,6 +579,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
       <div className="review-view">
         <div className="done-screen">
           <h1>Done!</h1>
+          {error && <p className="enrichment-error" role="alert">{error}</p>}
           <div className="stats">
             <div className="stat">
               <span className="stat-value">{words.length}</span>
@@ -204,7 +594,10 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
               <span className="stat-label">looked up</span>
             </div>
           </div>
-          <button className="primary-btn" onClick={onDone}>
+          <button type="button" className="review-undo-btn" onClick={() => void handleUndo()} disabled={!canUndo || undoing} aria-label="Undo last review action" title="Undo last review action">
+            <Undo2 size={20} aria-hidden="true" />
+          </button>
+          <button className="primary-btn" onClick={onDone} disabled={undoing}>
             Back to Search
           </button>
         </div>
@@ -212,178 +605,263 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
     )
   }
 
+  const renderSenseChoice = (choice: SenseChoice) => {
+    const selected = selectedSenseKeys.includes(choice.key)
+    const disabled = saving || undoing || loadingTask !== null
+    const toggle = () => {
+      if (disabled) return
+      setSelectedSenseKeys(keys => keys.includes(choice.key)
+        ? keys.filter(key => key !== choice.key)
+        : [...keys, choice.key])
+    }
+    return (
+    <div className="sense-option" data-selected={selected} key={choice.key} onClick={event => handleCardClick(event, toggle)}>
+      <div className="sense-choice-row">
+        <div className="sense-copy">
+          {choice.entry && (
+            <span className="sense-word" lang="zh-Hant">
+              {choice.entry.t}{choice.entry.t !== choice.entry.s ? ` (${choice.entry.s})` : ''}
+            </span>
+          )}
+          <span lang={choice.entry?.definitionLanguage === 'zh' || choice.key.startsWith('ai:zh:') ? 'zh-Hant' : undefined}>{choice.definition}</span>
+          {choice.entry?.source && <span className="sense-source">{choice.entry.source}</span>}
+          {!choice.entry && <span className="sense-source">AI definition</span>}
+        </div>
+        <button
+          type="button"
+          className="sense-choice"
+          aria-label={`${selected ? 'Deselect' : 'Select'} meaning: ${choice.definition}`}
+          aria-pressed={selected}
+          disabled={disabled}
+          onClick={toggle}
+          title={selected ? 'Deselect meaning' : 'Select meaning'}
+        >
+          {selected && <Check size={18} aria-hidden="true" />}
+        </button>
+      </div>
+      <PronunciationDetails text={choice.entry?.t ?? currentWord.word} dictionaryReading={choice.entry?.p} />
+    </div>
+    )
+  }
+
+  const usageSection = (
+    <section className="review-section usage-section">
+      <div className="section-heading">
+        <h2>Nuance</h2>
+      </div>
+      <div className="nuance-card">
+        {(['en', 'zh'] as const).map(language => (
+          <div className="nuance-row" key={language}>
+            <button
+              type="button"
+              className="nuance-expander"
+              aria-expanded={nuanceOpen[language]}
+              aria-label={language === 'en' ? 'English nuance' : 'Target-language nuance'}
+              title={language === 'en' ? 'English nuance' : 'Target-language nuance'}
+              disabled={(loadingTask !== null && nuanceLoading !== language) || loadingLookup || saving || undoing}
+              onClick={() => {
+                const opening = !nuanceOpen[language]
+                setNuanceOpen(previous => ({ ...previous, [language]: opening }))
+                if (opening && !nuances[language] && !nuanceLoading) void handleNuance(language)
+              }}
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+              <span>{language === 'en' ? 'EN' : 'TL'}</span>
+            </button>
+            {nuanceOpen[language] && (
+              <div className="nuance-content">
+                {nuanceLoading === language && <p role="status">Looking up…</p>}
+                {nuances[language] && <p lang={language === 'zh' ? 'zh-Hant' : 'en'}>{nuances[language]}</p>}
+                {nuanceErrors[language] && (
+                  <div className="empty-definitions">
+                    <p role="alert">{nuanceErrors[language]}</p>
+                    <button className="secondary-btn" onClick={() => void handleNuance(language)} disabled={loadingTask !== null}>Retry</button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+
   return (
     <div className="review-view">
-      {/* Progress bar */}
       <div className="progress-bar-container">
         <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
       </div>
 
-      <div className="review-header">
-        <div>
-          <span className="counter">{currentIndex + 1} / {words.length}</span>
-          <span className="import-summary">{words.length} new · {alreadyKnownCount} already known</span>
-        </div>
-        <button className="skip-btn" onClick={onDone}>Exit</button>
-      </div>
-
-      {/* Fixed section: word card + buttons */}
-      <div className="review-fixed">
-        <div className="word-card">
-          <div className="word-display-row">
-            <div className="word-display">{currentWord.word}</div>
-            <button type="button" className="tts-btn" onClick={handleSpeak} title="Listen to word" aria-label="Listen to word">
-              🔊
-            </button>
+      <main className="review-shell">
+        <div className="review-toolbar">
+          <div>
+            <span className="counter">{currentIndex + 1} / {words.length}</span>
+            <span className="import-summary">{words.length} words · {alreadyKnownCount} already known</span>
           </div>
-          {(state === 'lookup' || state === 'enriched') && (
-            <button className="cancel-btn" onClick={handleCancel} title="Cancel and add to vocabulary (X)" data-shortcut="X">
-              ×
-            </button>
-          )}
-          {currentWord.context && (
-            <div className="word-context">{currentWord.context}</div>
-          )}
-        </div>
-
-        {/* Buttons stay below word */}
-        {state === 'prompt' && (
-          <div className="actions">
-            <button className="action-btn known" onClick={handleKnown} title="I know this (K)" data-shortcut="K">
-              ✓ I know this
-            </button>
-            <button className="action-btn lookup" onClick={handleLookup} title="Look it up (L)" data-shortcut="L">
-              ? Look it up
-            </button>
-          </div>
-        )}
-
-        {(state === 'lookup' || state === 'enriched') && (
-          <div className="lookup-actions">
-            <button 
-              className="secondary-btn" 
-              onClick={handleMoreContext}
-              disabled={loadingEnrichment}
-              title="More context (M)"
-              data-shortcut="M"
+          <div className="review-toolbar-actions">
+            <button
+              type="button"
+              className="review-undo-btn"
+              onClick={() => void handleUndo()}
+              disabled={!canUndo || undoing || saving || loadingTask !== null || englishLoading || Object.values(translationLoading).some(Boolean)}
+              aria-label="Undo last review action"
+              title="Undo last review action"
             >
-              {loadingEnrichment ? 'Loading...' : '💡 More context'}
+              <Undo2 size={20} aria-hidden="true" />
             </button>
-            <button className="primary-btn" onClick={handleAddCard} title="Add card (L or Enter)" data-shortcut="L / Enter">
-              Add card →
+            <button className="skip-btn" onClick={onDone} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit</button>
+          </div>
+        </div>
+
+        <section className="review-main">
+          <div className="review-word-row">
+            <h1 className="word-display">{currentWord.word}</h1>
+            <button
+              type="button"
+              className="tts-btn"
+              onClick={() => void play(currentWord.word, 'zh')}
+              disabled={loadingText !== null}
+              aria-label={loadingText === currentWord.word ? 'Loading audio' : `Listen to ${currentWord.word}`}
+              title={loadingText === currentWord.word ? 'Loading audio' : 'Listen'}
+            >
+              {loadingText === currentWord.word ? '…' : '🔊'}
             </button>
           </div>
-        )}
-      </div>
+          <div className="review-word-pronunciation">
+            <PronunciationDetails key={`${currentIndex}:${currentWord.word}`} text={currentWord.word} dictionaryDb={db} />
+          </div>
+          {currentWord.context && <p className="word-context" lang={/\p{Script=Han}/u.test(currentWord.context) ? 'zh-Hant' : undefined}>{currentWord.context}</p>}
+          {error && <p className="enrichment-error" role="alert">{error}</p>}
 
-      {/* Scrollable content section */}
-      {state === 'lookup' && (
-        <div className="review-content">
-          {/* Example sentence at top */}
-          {exampleData && (
-            <div className="example-prompt">
-              <div className="example-prompt-header">
-                <button className="tts-prompt-btn" onClick={handleSpeakSentence} title="Listen">
-                  🔊
-                </button>
-                <div className="example-prompt-label">Example</div>
-                <div style={{ width: '24px' }} /> {/* Spacer for centering */}
-              </div>
-              <p className="example-prompt-sentence">{exampleData.sentence}</p>
-              {exampleData.pinyin && (
-                <details className="example-prompt-details">
-                  <summary>Pinyin</summary>
-                  <p className="example-prompt-pinyin">{exampleData.pinyin}</p>
-                </details>
-              )}
-              <details className="example-prompt-details">
-                <summary>Translation</summary>
-                <p className="example-prompt-translation">{exampleData.translation}</p>
-              </details>
+          {state === 'prompt' && (
+            <div className="review-actions">
+              <button className="action-btn known" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null}>
+                I know this
+              </button>
+              <button className="action-btn lookup" onClick={() => void handleLookup()} disabled={saving || undoing || loadingTask !== null}>
+                I don’t know this
+              </button>
             </div>
           )}
 
-          {results.length === 0 ? (
-            <p className="no-results">No results found</p>
-          ) : (
-            results.map((entry, i) => (
-              <div key={`${entry.t}-${i}`} className="result-card">
-                <div className="characters">
-                  <span className="traditional">{entry.t}</span>
-                  {entry.t !== entry.s && (
-                    <span className="simplified">({entry.s})</span>
-                  )}
-                  <button className="tts-btn" onClick={handleSpeak} title="Listen">
-                    🔊
-                  </button>
+          {state === 'lookup' && (
+            <div className="review-details">
+              <section className="review-section">
+                <div className="section-heading">
+                  <h2>Definitions</h2>
+                  <span>{dictionaryMiss === true ? 'Not found in dictionary' : targetChoices.some(choice => !choice.entry) ? 'No Chinese dictionary definition' : results.length ? 'Dictionary' : ''}</span>
                 </div>
-                <div className="pinyin">{entry.p}</div>
-                <ul className="definitions">
-                  {entry.d.map((def, j) => (
-                    <li key={j}>{def}</li>
-                  ))}
-                </ul>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {state === 'enriched' && (
-        <div className="review-content">
-          {/* Dictionary result (collapsed) */}
-          {results.length > 0 && (
-            <div className="result-card compact">
-              <div className="characters">
-                <span className="traditional">{results[0].t}</span>
-                <button className="tts-btn" onClick={handleSpeak} title="Listen">
-                  🔊
-                </button>
-              </div>
-              <div className="pinyin">{results[0].p}</div>
-            </div>
-          )}
-
-          {/* AI Context */}
-          {contextData && (
-            <div className="enrichment-card">
-              <h3>Usage & Nuance</h3>
-              <p>{contextData.nuance}</p>
-              
-              {contextData.collocations.length > 0 && (
-                <>
-                  <h4>Common pairings</h4>
-                  <div className="collocations">
-                    {contextData.collocations.map((c, i) => (
-                      <span key={i} className="collocation">{c}</span>
-                    ))}
+                {loadingLookup ? (
+                  <p className="lookup-loading" role="status">Looking up definitions…</p>
+                ) : targetChoices.length > 0 ? (
+                  <div className="sense-list" role="group" aria-label="Select matching meanings">
+                    {targetChoices.map(renderSenseChoice)}
                   </div>
-                </>
-              )}
-              
-              <h4>Notes</h4>
-              <p className="notes">{contextData.notes}</p>
-            </div>
-          )}
-
-          {/* Example sentence */}
-          {exampleData && (
-            <div className="enrichment-card">
-              <h3>Example</h3>
-              <div className="example-sentence">
-                <p className="sentence">{exampleData.sentence}</p>
-                {exampleData.pinyin && (
-                  <p className="reading">{exampleData.pinyin}</p>
+                ) : dictionaryEnglishChoices.length > 0 ? (
+                  <div className="sense-list" role="group" aria-label="Select matching meanings">
+                    {dictionaryEnglishChoices.map(renderSenseChoice)}
+                  </div>
+                ) : (
+                  <div className="empty-definitions">
+                    <p>{dictionaryMiss === false ? 'No Chinese definition found in the dictionary.' : 'No Chinese definitions available.'}</p>
+                    {error && <button className="secondary-btn" onClick={() => void handleLookup()}>Retry lookup</button>}
+                  </div>
                 )}
-                <p className="translation">{exampleData.translation}</p>
-                <button className="tts-btn-inline" onClick={handleSpeakSentence}>
-                  🔊 Listen
+                {!loadingLookup && (targetChoices.length > 0 || dictionaryEnglishChoices.length === 0) && (
+                  <details className="reveal-details definition-fallback" onToggle={event => {
+                    if (event.currentTarget.open) void handleEnglishDefinitions()
+                  }}>
+                    <summary aria-label="Show English definitions" title="English definitions">
+                      <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">EN</span>
+                    </summary>
+                    {englishLoading && <p role="status">Looking up English definitions…</p>}
+                    {englishError && (
+                      <div className="empty-definitions">
+                        <p role="alert">{englishError}</p>
+                        <button className="secondary-btn" onClick={() => void handleEnglishDefinitions()}>Retry</button>
+                      </div>
+                    )}
+                    {hasDictionaryDefinitions && englishChoices.length === 0 && (
+                      <p>No English definition found in the dictionary.</p>
+                    )}
+                    {englishChoices.length > 0 && (
+                      <div className="sense-list" role="group" aria-label="Select English meanings">
+                        {englishChoices.map(renderSenseChoice)}
+                      </div>
+                    )}
+                  </details>
+                )}
+              </section>
+
+              {usageSection}
+              <section className="review-section generated-content">
+                <div className="section-heading"><h2>Examples</h2></div>
+                {loadingExamples && <p role="status">Generating two examples…</p>}
+                {exampleError && (
+                  <div className="empty-definitions">
+                    <p role="alert">{exampleError}</p>
+                    <button className="secondary-btn" onClick={() => void loadExamples(exampleDefinition, requestId.current)}>Retry examples</button>
+                  </div>
+                )}
+                {generatedExamples.map((example, index) => (
+                  <article
+                    className="generated-example"
+                    data-selected={preferredExample === index}
+                    key={`${example.sentence}-${index}`}
+                    onClick={event => handleCardClick(event, () => { if (!saving && !undoing) setPreferredExample(index) })}
+                  >
+                    <div className="example-text-row">
+                      <p className="example-text" lang="zh-Hant">{example.sentence}</p>
+                      <button
+                        className="example-choice"
+                        type="button"
+                        disabled={saving || undoing}
+                        aria-pressed={preferredExample === index}
+                        aria-label={`Select example ${index + 1}: ${example.sentence}`}
+                        title={preferredExample === index ? 'Preferred example' : 'Select example'}
+                        onClick={() => setPreferredExample(index)}
+                      >
+                        {preferredExample === index && <Check size={18} aria-hidden="true" />}
+                      </button>
+                      <button
+                        className="tts-btn"
+                        onClick={() => void play(example.sentence, 'zh')}
+                        disabled={loadingText !== null}
+                        aria-label={`Listen to example ${index + 1}`}
+                      >{loadingText === example.sentence ? '…' : '🔊'}</button>
+                    </div>
+                    <PronunciationDetails text={example.sentence} sentenceWord={currentWord.word} sentenceReadings={exampleReadings}>
+                      <details className="reveal-details translation-reveal" onToggle={event => {
+                        if (event.currentTarget.open) void handleTranslation(example.sentence)
+                      }}>
+                        <summary aria-label="Show English translation" title="English translation">
+                          <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">EN</span>
+                        </summary>
+                        <div className="reveal-content">
+                          {translationLoading[example.sentence] && <p role="status">Translating…</p>}
+                          {translations[example.sentence] && <p>{translations[example.sentence]}</p>}
+                          {translationErrors[example.sentence] && (
+                            <div className="empty-definitions">
+                              <p role="alert">{translationErrors[example.sentence]}</p>
+                              <button className="secondary-btn" onClick={() => void handleTranslation(example.sentence)}>Retry</button>
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    </PronunciationDetails>
+                  </article>
+                ))}
+              </section>
+              <div className="generation-actions card-actions">
+                <button className="secondary-btn" onClick={handleSkip} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip this word</button>
+                <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || generatedExamples.length !== 2 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
+                  {saving ? 'Saving…' : 'Save card draft & next'}
                 </button>
               </div>
             </div>
           )}
-        </div>
-      )}
+        </section>
+      </main>
     </div>
   )
 }

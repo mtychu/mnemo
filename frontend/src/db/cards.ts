@@ -19,15 +19,20 @@ export interface Card {
   traditional: string
   simplified: string
   pinyin: string
+  zhuyin?: string
   definitions: string[]
+  dictionarySources?: string[]
   
   // Enrichment (optional)
   nuance?: string
+  nuanceTranslations?: { en?: string; zh?: string }
   collocations?: string[]
   notes?: string
+  examples?: ExampleResponse[]
   exampleSentence?: string
   exampleTranslation?: string
   exampleReading?: string
+  exampleZhuyin?: string
   
   // User additions
   userNotes?: string
@@ -61,6 +66,45 @@ export async function addCard(
   const id = await tx.store.add(card)
   await tx.done
   return id as number
+}
+
+export async function saveCard(db: IDBPDatabase<any>, card: Omit<Card, 'id'>): Promise<number> {
+  return (await saveCardWithUndo(db, card)).id
+}
+
+export interface CardUndoChange {
+  kind: 'card'
+  id: number
+  previous: Card | undefined
+  saved: Card
+}
+
+export async function saveCardWithUndo(db: IDBPDatabase<any>, card: Omit<Card, 'id'>): Promise<CardUndoChange> {
+  const transaction = db.transaction('cards', 'readwrite')
+  const existing = await transaction.store.index('word').get(card.word) as Card | undefined
+  if (!existing) {
+    const id = await transaction.store.add(card)
+    await transaction.done
+    return { kind: 'card', id: id as number, previous: undefined, saved: { ...card, id: id as number } }
+  }
+  const updated = {
+    ...existing,
+    ...card,
+    id: existing.id,
+    createdAt: existing.createdAt,
+    reviewCount: existing.reviewCount,
+    lastReviewed: existing.lastReviewed,
+    userNotes: existing.userNotes,
+    nuance: card.nuance ?? existing.nuance,
+    nuanceTranslations: card.nuanceTranslations
+      ? { ...existing.nuanceTranslations, ...card.nuanceTranslations }
+      : existing.nuanceTranslations,
+    collocations: card.collocations ?? existing.collocations,
+    notes: card.notes ?? existing.notes,
+  }
+  await transaction.store.put(updated)
+  await transaction.done
+  return { kind: 'card', id: existing.id as number, previous: existing, saved: updated }
 }
 
 /**
@@ -112,8 +156,13 @@ export async function deleteCard(
 export function createCardFromEntry(
   entry: DictEntry,
   enrichment?: {
+    pinyin?: string
+    zhuyin?: string
+    dictionarySources?: string[]
     context?: ContextResponse
+    nuanceTranslations?: { en?: string; zh?: string }
     example?: ExampleResponse
+    examples?: ExampleResponse[]
     userContext?: string
     userNotes?: string
   }
@@ -122,16 +171,21 @@ export function createCardFromEntry(
     word: entry.t,
     traditional: entry.t,
     simplified: entry.s,
-    pinyin: entry.p,
+    pinyin: enrichment?.pinyin ?? entry.p,
+    zhuyin: enrichment?.zhuyin,
     definitions: entry.d,
+    dictionarySources: enrichment?.dictionarySources,
     
     // Enrichment
     nuance: enrichment?.context?.nuance,
+    nuanceTranslations: enrichment?.nuanceTranslations,
     collocations: enrichment?.context?.collocations,
     notes: enrichment?.context?.notes,
+    examples: enrichment?.examples,
     exampleSentence: enrichment?.example?.sentence,
     exampleTranslation: enrichment?.example?.translation,
     exampleReading: enrichment?.example?.pinyin || enrichment?.example?.furigana,
+    exampleZhuyin: enrichment?.example?.zhuyin,
     
     // User
     context: enrichment?.userContext,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
-import { getContext, getExample, speak, type ContextResponse, type ExampleResponse } from '../api/enrichment'
+import { getContext, getExample, type ContextResponse, type ExampleResponse } from '../api/enrichment'
+import { useSpeech } from '../api/useSpeech'
 import { addCard, createCardFromEntry, hasCard } from '../db/cards'
 import './WordDetail.css'
 
@@ -18,6 +19,7 @@ interface WordDetailProps {
  * Shows dictionary info, allows TTS, enrichment, and card creation.
  */
 export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: WordDetailProps) {
+  const { play, loadingText } = useSpeech()
   const [contextData, setContextData] = useState<ContextResponse | null>(null)
   const [exampleData, setExampleData] = useState<ExampleResponse | null>(null)
   const [loading, setLoading] = useState(false)
@@ -31,7 +33,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   }, [db, entry.t])
 
   const handleSpeak = () => {
-    speak(entry.t, 'zh', {
+    void play(entry.t, 'zh', {
       zhScript: 'traditional',
       fallbackText: entry.s
     })
@@ -39,7 +41,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
 
   const handleSpeakSentence = () => {
     if (exampleData?.sentence) {
-      speak(exampleData.sentence, 'zh', {
+      void play(exampleData.sentence, 'zh', {
         zhScript: 'traditional'
       })
     }
@@ -89,19 +91,20 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         <div className="word-header">
           <div className="word-main">
             <span className="traditional">{entry.t}</span>
-            <button className="tts-btn" onClick={handleSpeak}>🔊</button>
+            <button className="tts-btn" onClick={handleSpeak} disabled={loadingText !== null} aria-busy={loadingText === entry.t} title={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`} aria-label={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`}>{loadingText === entry.t ? '…' : '🔊'}</button>
           </div>
           {entry.t !== entry.s && (
             <div className="simplified">({entry.s})</div>
           )}
           <div className="pinyin">{entry.p}</div>
+          <div className="speech-status" role="status">{loadingText ? 'Loading audio...' : ''}</div>
         </div>
 
         {/* Definitions */}
         <div className="section">
           <ul className="definitions">
             {entry.d.map((def, i) => (
-              <li key={i}>{def}</li>
+              <li key={i} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{def}</li>
             ))}
           </ul>
         </div>
@@ -154,13 +157,13 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         {exampleData && (
           <div className="section example-section">
             <h3>Example</h3>
-            <p className="sentence">{exampleData.sentence}</p>
+            <p className="sentence" lang="zh-Hant">{exampleData.sentence}</p>
             {exampleData.pinyin && (
               <p className="reading">{exampleData.pinyin}</p>
             )}
             <p className="translation">{exampleData.translation}</p>
-            <button className="tts-inline" onClick={handleSpeakSentence}>
-              🔊 Listen
+            <button className="tts-inline" onClick={handleSpeakSentence} disabled={loadingText !== null} aria-busy={loadingText === exampleData.sentence}>
+              {loadingText === exampleData.sentence ? 'Loading audio…' : '🔊 Listen'}
             </button>
           </div>
         )}
