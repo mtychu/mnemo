@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import './ImportView.css'
 
 interface ImportedWord {
@@ -9,6 +9,7 @@ interface ImportedWord {
 interface ImportViewProps {
   onImport: (words: ImportedWord[]) => void
   onImportKnownWords: (file: File) => void
+  onImportDictionary: (file: File) => Promise<number>
   onImportFromAnki: () => void
   onBack: () => void
 }
@@ -20,9 +21,12 @@ interface ImportViewProps {
  * - CSV: word in first column, optional context in second
  * - Plain text: one word per line
  */
-export function ImportView({ onImport, onImportKnownWords, onImportFromAnki, onBack }: ImportViewProps) {
+export function ImportView({ onImport, onImportKnownWords, onImportDictionary, onImportFromAnki, onBack }: ImportViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const knownWordsInputRef = useRef<HTMLInputElement>(null)
+  const dictionaryInputRef = useRef<HTMLInputElement>(null)
+  const [dictionaryStatus, setDictionaryStatus] = useState('')
+  const [importingDictionary, setImportingDictionary] = useState(false)
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -90,6 +94,32 @@ export function ImportView({ onImport, onImportKnownWords, onImportFromAnki, onB
         >
           Import from Anki
         </button>
+
+        <input
+          ref={dictionaryInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={async event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            setImportingDictionary(true)
+            setDictionaryStatus('Importing dictionary…')
+            try {
+              const count = await onImportDictionary(file)
+              setDictionaryStatus(`Imported ${count.toLocaleString()} dictionary entries.`)
+            } catch (error) {
+              setDictionaryStatus(error instanceof Error ? error.message : 'Dictionary import failed.')
+            } finally {
+              setImportingDictionary(false)
+            }
+          }}
+          style={{ display: 'none' }}
+        />
+        <button className="import-btn anki-import-page-btn" onClick={() => dictionaryInputRef.current?.click()} disabled={importingDictionary}>
+          {importingDictionary ? 'Importing dictionary…' : 'Import MOE dictionary'}
+        </button>
+        {dictionaryStatus && <p role="status">{dictionaryStatus}</p>}
 
         <div className="format-help">
           <h3>CSV format example:</h3>

@@ -28,6 +28,55 @@ export interface DictEntry {
   s: string;      // simplified characters  
   p: string;      // pinyin with tone numbers
   d: string[];    // definitions array
+  source?: string;
+  definitionLanguage?: 'zh' | 'en';
+}
+
+interface MoeEntry {
+  title?: unknown;
+  heteronyms?: Array<{
+    pinyin?: unknown;
+    definitions?: Array<{ def?: unknown }>;
+  }>;
+}
+
+export function parseMoeDictionary(data: unknown): DictEntry[] {
+  if (!Array.isArray(data)) throw new Error('Expected an MOE dictionary JSON array.');
+  const entries: DictEntry[] = [];
+  for (const item of data as MoeEntry[]) {
+    if (!item || typeof item.title !== 'string' || !Array.isArray(item.heteronyms)) continue;
+    for (const heteronym of item.heteronyms) {
+      if (!heteronym || !Array.isArray(heteronym.definitions)) continue;
+      const definitions = heteronym.definitions
+        .map(definition => definition?.def)
+        .filter((definition): definition is string => typeof definition === 'string' && definition.trim().length > 0);
+      if (!definitions.length) continue;
+      entries.push({
+        t: item.title,
+        s: item.title,
+        p: typeof heteronym.pinyin === 'string' ? heteronym.pinyin : '',
+        d: definitions,
+        source: 'MOE Revised Mandarin Chinese Dictionary',
+        definitionLanguage: 'zh',
+      });
+    }
+  }
+  if (!entries.length) throw new Error('No MOE dictionary definitions were found in this file.');
+  return entries;
+}
+
+export async function importMoeDictionary(db: IDBPDatabase<MnemoDBSchema>, data: unknown): Promise<number> {
+  const entries = parseMoeDictionary(data);
+  const transaction = db.transaction(['entries', 'meta'], 'readwrite');
+  const existing = await transaction.objectStore('meta').get('moeDictionaryImported');
+  if (existing === 'true') {
+    await transaction.done;
+    throw new Error('The MOE dictionary has already been imported.');
+  }
+  for (const entry of entries) await transaction.objectStore('entries').add(entry);
+  await transaction.objectStore('meta').put('true', 'moeDictionaryImported');
+  await transaction.done;
+  return entries.length;
 }
 
 /**
@@ -70,13 +119,17 @@ interface MnemoDBSchema extends DBSchema {
       traditional: string;
       simplified: string;
       pinyin: string;
+      zhuyin?: string;
       definitions: string[];
+      dictionarySources?: string[];
       nuance?: string;
+      nuanceTranslations?: { en?: string; zh?: string };
       collocations?: string[];
       notes?: string;
       exampleSentence?: string;
       exampleTranslation?: string;
       exampleReading?: string;
+      exampleZhuyin?: string;
       userNotes?: string;
       context?: string;
       language: 'zh' | 'ja';
@@ -242,11 +295,11 @@ export async function search(
   const range = IDBKeyRange.bound(query, query + '\uffff');
   
   const results: DictEntry[] = [];
-  const seen = new Set<string>(); // Track by "traditional|simplified" to avoid dupes
+  const seen = new Set<string>();
   
   // Helper to add entry if not duplicate
   const addIfNew = (entry: DictEntry): boolean => {
-    const key = `${entry.t}|${entry.s}`;
+    const key = JSON.stringify([entry.t, entry.s, entry.p, entry.d]);
     if (seen.has(key)) return false;
     seen.add(key);
     results.push(entry);
@@ -298,8 +351,37 @@ export async function isDictionaryWord(
   db: IDBPDatabase<MnemoDBSchema>,
   word: string
 ): Promise<boolean> {
-  const results = await search(db, word, 50);
-  return results.some(entry => entry.t === word || entry.s === word);
+  return (await lookupExact(db, word)).length > 0;
+}
+
+export async function lookupExact(
+  db: IDBPDatabase<MnemoDBSchema>,
+  word: string
+): Promise<DictEntry[]> {
+  if (!word) return [];
+  const transaction = db.transaction('entries', 'readonly');
+  const [traditional, simplified] = await Promise.all([
+    transaction.store.index('traditional').getAll(word),
+    transaction.store.index('simplified').getAll(word),
+  ]);
+  const seen = new Set<string>();
+  return [...traditional, ...simplified].filter(entry => {
+    const key = JSON.stringify([entry.t, entry.s, entry.p, entry.d]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export async function lookupWithVariants(
+  db: IDBPDatabase<MnemoDBSchema>,
+  word: string
+): Promise<DictEntry[]> {
+  const exact = await lookupExact(db, word);
+  if (exact.length || !word) return exact;
+  const OpenCC = await import('opencc-js/t2cn');
+  const simplified = OpenCC.Converter({ from: 'tw', to: 'cn' })(word);
+  return simplified === word ? [] : lookupExact(db, simplified);
 }
 
 // ============================================================

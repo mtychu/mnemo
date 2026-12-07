@@ -16,6 +16,7 @@ data/*.txt
 data/*.gz
 data/*.zip
 data/*.u8
+data/moe-dictionary.json
 
 # SQLite databases
 *.db

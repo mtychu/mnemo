@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords } from './db/dictionary'
+import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary } from './db/dictionary'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { ImportView, type ImportedWord } from './components/ImportView'
@@ -165,6 +165,12 @@ function AppContent() {
   if (view === 'import') {
     return (
       <ImportView
+        onImportDictionary={async file => {
+          if (!dbInstance) throw new Error('Dictionary database is not available.')
+          const count = await importMoeDictionary(dbInstance, JSON.parse(await file.text()))
+          setEntryCount(await dbInstance.count('entries'))
+          return count
+        }}
         onImportKnownWords={async (file) => {
           if (!dbInstance) return
 
@@ -312,7 +318,7 @@ function AppContent() {
             <div className="pinyin">{entry.p}</div>
             <ul className="definitions">
               {entry.d.map((def, j) => (
-                <li key={j}>{def}</li>
+                <li key={j} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{def}</li>
               ))}
             </ul>
           </div>
