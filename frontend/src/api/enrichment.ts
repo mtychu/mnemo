@@ -1,3 +1,6 @@
+import { getCachedSpeech } from './speechCache'
+import type { IDBPDatabase } from 'idb'
+
 /**
  * Enrichment API - AI-powered context, examples, and TTS.
  * 
@@ -30,8 +33,31 @@ export interface ExampleRequest {
 export interface ExampleResponse {
   sentence: string            // Example sentence using the word
   translation: string         // English translation
-  pinyin?: string             // For Chinese
+  pinyin?: string             // Computed locally for Chinese
+  zhuyin?: string             // Computed locally for Chinese
   furigana?: string           // For Japanese
+}
+
+export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'nuance' | 'examples'
+export type ContentLanguage = 'en' | 'zh'
+
+export interface EnrichmentRequest {
+  word: string
+  task: EnrichmentTask
+  definition?: string
+  definitions?: string[]
+  sentence?: string
+  userContext?: string
+  language: ContentLanguage
+  exampleCount?: 1 | 2
+  includeTranslation?: boolean
+}
+
+export interface EnrichmentResult {
+  definitions?: string[]
+  nuance?: string
+  translation?: string
+  examples?: ExampleResponse[]
 }
 
 export interface TTSRequest {
@@ -46,6 +72,57 @@ export interface SpeakOptions {
   zhScript?: 'traditional' | 'simplified'
   // Optional alternate form (e.g., simplified fallback for zh-CN voices).
   fallbackText?: string
+}
+
+export async function getCachedEnrichment(
+  db: IDBPDatabase<any>,
+  req: EnrichmentRequest,
+): Promise<EnrichmentResult | null> {
+  const cacheKey = `enrichment-cache:${JSON.stringify(req)}`
+  let cached: string | undefined
+  try {
+    cached = await db.get('meta', cacheKey) as string | undefined
+  } catch {
+    cached = undefined
+  }
+  if (cached) {
+    try {
+      return JSON.parse(cached) as EnrichmentResult
+    } catch {
+      await db.delete('meta', cacheKey).catch(() => undefined)
+    }
+  }
+  return null
+}
+
+/** Return previously requested content from IndexedDB, or make one explicit model request. */
+export async function getEnrichment(
+  db: IDBPDatabase<any>,
+  req: EnrichmentRequest,
+): Promise<EnrichmentResult> {
+  const cached = await getCachedEnrichment(db, req)
+  if (cached) return cached
+
+  let response: Response
+  try {
+    response = await fetch('/api/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    })
+  } catch {
+    throw new Error('Could not reach the local enrichment service. Make sure it is running.')
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: string } | null
+    throw new Error(data?.error || 'Card enrichment failed.')
+  }
+
+  const result = await response.json() as EnrichmentResult
+  const cacheKey = `enrichment-cache:${JSON.stringify(req)}`
+  await db.put('meta', JSON.stringify(result), cacheKey).catch(() => undefined)
+  return result
 }
 
 // ============================================================
@@ -118,22 +195,25 @@ export async function getExample(req: ExampleRequest): Promise<ExampleResponse> 
 export async function getTTS(req: TTSRequest): Promise<string | null> {
   if (req.language !== 'zh') return null
 
-  let response: Response
-  try {
-    response = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: req.text }),
-    })
-  } catch {
-    throw new Error('Could not reach the local speech service. Make sure it is running.')
-  }
+  const audio = await getCachedSpeech(req.text, async () => {
+    let response: Response
+    try {
+      response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: req.text }),
+      })
+    } catch {
+      throw new Error('Could not reach the local speech service. Make sure it is running.')
+    }
 
-  if (!response.ok) {
-    const data = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(data?.error || 'Speech request failed. Check that the local speech service is running.')
-  }
-  return URL.createObjectURL(await response.blob())
+    if (!response.ok) {
+      const data = await response.json().catch(() => null) as { error?: string } | null
+      throw new Error(data?.error || 'Speech request failed. Check that the local speech service is running.')
+    }
+    return response.blob()
+  })
+  return URL.createObjectURL(audio)
 }
 
 let activeAudio: HTMLAudioElement | null = null
@@ -202,7 +282,7 @@ function pickVoice(
 export async function speak(
   text: string,
   language: Language,
-  options?: SpeakOptions
+  _options?: SpeakOptions
 ): Promise<void> {
   const requestId = ++speechRequestId
   if (activeAudio) {
@@ -256,25 +336,9 @@ export async function speak(
 
   const voices = await getVoicesReady()
   const preferOnline = navigator.onLine
-  const zhScript = options?.zhScript ?? 'traditional'
-
-  const chosenVoice = pickVoice(voices, language, preferOnline, zhScript)
-
-  let spokenText = text
-  if (
-    language === 'zh' &&
-    chosenVoice &&
-    options?.fallbackText &&
-    /(zh-cn|zh-sg|hans)/i.test(chosenVoice.lang)
-  ) {
-    spokenText = options.fallbackText
-  }
-
-  const utterance = new SpeechSynthesisUtterance(spokenText)
-  utterance.lang =
-    language === 'zh'
-      ? (zhScript === 'traditional' ? 'zh-TW' : 'zh-CN')
-      : 'ja-JP'
+  const chosenVoice = pickVoice(voices, language, preferOnline, 'traditional')
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = 'ja-JP'
   utterance.rate = 0.85
   if (chosenVoice) utterance.voice = chosenVoice
 

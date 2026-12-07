@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api/tts': 'http://127.0.0.1:8766',
+      '/api/enrich': 'http://127.0.0.1:8766',
     },
   },
 })
