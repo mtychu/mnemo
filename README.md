@@ -4,11 +4,10 @@ mnemo helps turn vocabulary encountered through real-world language exposure
 into useful study material, with less manual work between encountering a word
 and preparing it for Anki.
 
-Today, mnemo is a browser-based tool for preparing Chinese vocabulary from CSV
-files and Anki. It looks words up in CC-CEDICT, supports reviewing unfamiliar
-vocabulary, and saves local card drafts. Creating and syncing cards directly
-with Anki is a future step; Japanese vocabulary and grammar are longer-term
-directions.
+Today, mnemo is a browser-based tool for preparing Chinese vocabulary from
+single lookups, CSV files, and Anki. It looks words up in CC-CEDICT, supports
+reviewing unfamiliar vocabulary, and creates `glyph-zh` notes through
+AnkiConnect. Japanese vocabulary and grammar are longer-term directions.
 
 ## Current Workflow
 
@@ -22,11 +21,20 @@ directions.
 6. Look up the word and select all matching meanings. Chinese definitions are
   shown first when available; expand `EN` for English definitions when needed.
   English-only dictionary results are shown directly. The first example is
-  selected by default, and usage notes remain optional.
+  selected by default, and usage notes remain optional. **Create in Anki & next**
+  saves a local copy and creates or reuses the matching `glyph-zh` note in the
+  `TEST` deck. A failed sync leaves the local draft available for retry.
+
+Single dictionary lookups use the same creation path from their detail view.
 
 The undo button reverses review actions within the current session, including
 known-word changes and saved drafts. Cached audio and generated content remain
 available; undo history is cleared when leaving the review.
+
+The review queue, including words added from the dictionary side panel, is saved
+in IndexedDB. Refreshing the page resumes the queue at its previous position.
+Using **Exit** preserves the queue; completing the queue and returning clears it
+so a later import can start fresh.
 
 ### Anki import
 
@@ -61,8 +69,26 @@ npm run build
 npm run lint
 ```
 
+Frontend tests and the Python service tests can be run from the repository root:
+
+```bash
+cd frontend
+node --test --test-reporter=spec tests/*.test.mjs
+cd ..
+python3 -m unittest discover -s tests
+```
+
 The first browser visit loads `frontend/public/cedict.json` into IndexedDB.
 The dictionary is cached locally after that.
+
+Chinese `glyph-zh` notes use the 2026 Shiberu Traditional Chinese (Taiwan) Word
+Frequency List for the `index` field. Words outside the top 60,000 receive
+`N/A`. The list is CC BY-SA 4.0; its README, licence, and attribution are stored
+beside `frontend/public/zh-hant-frequency.tsv`. Refresh the data with:
+
+```bash
+python3 scripts/download_zh_frequency.py
+```
 
 For Chinese-language definitions, download the Ministry of Education's Revised
 Mandarin Chinese Dictionary from the project root:
@@ -203,7 +229,7 @@ The frontend stores the following data in browser IndexedDB:
 
 - `entries`: CC-CEDICT dictionary rows
 - `knownWords`: vocabulary considered known by the current workflow
-- `cards`: local mnemo card drafts
+- `cards`: local mnemo card drafts plus Anki note/card IDs and sync timestamps
 - `meta`: dictionary loading metadata
 
 IndexedDB is local to a browser profile and origin. It does not automatically
@@ -278,7 +304,8 @@ mnemo/
 
 ## Important Current Limitations
 
-- Local **Add card** creates an IndexedDB draft; it does not yet push to Anki.
+- **Create in Anki** saves a local draft and creates or reuses a `glyph-zh`
+  note in the `TEST` deck.
 - Saving a local card draft does not mark the word known. Synchronizing known
   status from learned Anki cards is a future step.
 - Example-derived Anki words have no individual Anki card IDs. They are known
