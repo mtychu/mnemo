@@ -14,6 +14,7 @@
 
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
+import type { ExampleResponse } from '../api/enrichment';
 
 // ============================================================
 // TYPE DEFINITIONS
@@ -121,7 +122,11 @@ interface MnemoDBSchema extends DBSchema {
       pinyin: string;
       zhuyin?: string;
       definitions: string[];
+      sourceDefinitions?: string[];
+      targetDefinitions?: string[];
       dictionarySources?: string[];
+      frequencyRank?: number;
+      examples?: ExampleResponse[];
       nuance?: string;
       nuanceTranslations?: { en?: string; zh?: string };
       collocations?: string[];
@@ -136,6 +141,13 @@ interface MnemoDBSchema extends DBSchema {
       createdAt: string;
       lastReviewed?: string;
       reviewCount: number;
+      anki?: {
+        deck: string;
+        noteType: string;
+        noteId: number;
+        cardIds: number[];
+        syncedAt: string;
+      };
     };
     indexes: {
       'word': string;

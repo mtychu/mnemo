@@ -8,6 +8,7 @@
 import type { IDBPDatabase } from 'idb'
 import type { DictEntry } from './dictionary'
 import type { ContextResponse, ExampleResponse } from '../api/enrichment'
+import { createGlyphZhNote } from '../api/anki'
 
 // ============================================================
 // TYPES
@@ -21,7 +22,10 @@ export interface Card {
   pinyin: string
   zhuyin?: string
   definitions: string[]
+  sourceDefinitions?: string[]
+  targetDefinitions?: string[]
   dictionarySources?: string[]
+  frequencyRank?: number
   
   // Enrichment (optional)
   nuance?: string
@@ -43,6 +47,13 @@ export interface Card {
   createdAt: string
   lastReviewed?: string
   reviewCount: number
+  anki?: {
+    deck: string
+    noteType: string
+    noteId: number
+    cardIds: number[]
+    syncedAt: string
+  }
   
   // Future: SRS data
   // interval: number
@@ -132,8 +143,14 @@ export async function hasCard(
   db: IDBPDatabase<any>,
   word: string
 ): Promise<boolean> {
-  const card = await db.getFromIndex('cards', 'word', word)
-  return card !== undefined
+  return (await getCardByWord(db, word)) !== undefined
+}
+
+export async function getCardByWord(
+  db: IDBPDatabase<any>,
+  word: string,
+): Promise<Card | undefined> {
+  return db.getFromIndex('cards', 'word', word) as Promise<Card | undefined>
 }
 
 /**
@@ -144,6 +161,31 @@ export async function deleteCard(
   id: number
 ): Promise<void> {
   await db.delete('cards', id)
+}
+
+export async function syncCardToAnki(
+  db: IDBPDatabase<any>,
+  id: number,
+  deck = 'TEST',
+): Promise<Card> {
+  const card = await db.get('cards', id) as Card | undefined
+  if (!card) throw new Error('The saved card draft could not be found.')
+  if (card.language !== 'zh') throw new Error(`Anki sync is not implemented for ${card.language}.`)
+  if (card.anki?.deck === deck && card.anki.noteType === 'glyph-zh') return card
+
+  const sync = await createGlyphZhNote(deck, card)
+  const saved = {
+    ...card,
+    anki: {
+      deck,
+      noteType: 'glyph-zh',
+      noteId: sync.noteId,
+      cardIds: sync.cardIds,
+      syncedAt: new Date().toISOString(),
+    },
+  }
+  await db.put('cards', saved)
+  return saved
 }
 
 // ============================================================

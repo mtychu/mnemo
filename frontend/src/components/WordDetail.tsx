@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { getContext, getExample, type ContextResponse, type ExampleResponse } from '../api/enrichment'
+import { getChineseFrequencyRank } from '../api/frequency'
 import { useSpeech } from '../api/useSpeech'
-import { addCard, createCardFromEntry, hasCard } from '../db/cards'
+import { saveCard, syncCardToAnki, createCardFromEntry, getCardByWord } from '../db/cards'
 import './WordDetail.css'
 
 interface WordDetailProps {
@@ -26,10 +27,13 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   const [cardExists, setCardExists] = useState(false)
   const [cardAdded, setCardAdded] = useState(false)
   const [userNotes, setUserNotes] = useState('')
+  const [cardError, setCardError] = useState<string | null>(null)
 
-  // Check if card exists on mount
+  // Only a synced local card is complete; unsynced drafts remain retryable.
   useEffect(() => {
-    hasCard(db, entry.t).then(setCardExists)
+    getCardByWord(db, entry.t).then(card => {
+      setCardExists(card?.anki?.deck === 'TEST' && card.anki.noteType === 'glyph-zh')
+    })
   }, [db, entry.t])
 
   const handleSpeak = () => {
@@ -70,16 +74,27 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   }
 
   const handleAddCard = async () => {
-    const card = createCardFromEntry(entry, {
-      context: contextData ?? undefined,
-      example: exampleData ?? undefined,
-      userContext,
-      userNotes: userNotes || undefined
-    })
-    
-    await addCard(db, card)
-    setCardAdded(true)
-    onCardAdded?.()
+    setLoading(true)
+    setCardError(null)
+    try {
+      const card = createCardFromEntry(entry, {
+        context: contextData ?? undefined,
+        example: exampleData ?? undefined,
+        userContext,
+        userNotes: userNotes || undefined
+      })
+      card.frequencyRank = await getChineseFrequencyRank(entry.t, entry.s)
+      card.targetDefinitions = entry.definitionLanguage === 'zh' ? entry.d : []
+      card.sourceDefinitions = entry.definitionLanguage === 'zh' ? [] : entry.d
+      const id = await saveCard(db, card)
+      await syncCardToAnki(db, id, 'TEST')
+      setCardAdded(true)
+      onCardAdded?.()
+    } catch (requestError) {
+      setCardError(requestError instanceof Error ? requestError.message : 'Could not create the Anki card.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -182,13 +197,14 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
 
         {/* Add card button */}
         <div className="card-actions">
+          {cardError && <p className="enrichment-error" role="alert">{cardError}</p>}
           {cardAdded ? (
-            <div className="card-added-msg">✓ Card added!</div>
+            <div className="card-added-msg">✓ Added to TEST</div>
           ) : cardExists ? (
             <div className="card-exists-msg">Card already exists</div>
           ) : (
-            <button className="add-card-btn" onClick={handleAddCard}>
-              + Add Card
+            <button className="add-card-btn" onClick={handleAddCard} disabled={loading}>
+              {loading ? 'Creating in Anki…' : '+ Create in TEST'}
             </button>
           )}
         </div>

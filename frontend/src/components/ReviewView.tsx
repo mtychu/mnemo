@@ -1,15 +1,17 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { Check, ChevronRight, Undo2 } from 'lucide-react'
-import { lookupWithVariants } from '../db/dictionary'
+import { Check, ChevronRight, List, Search as SearchIcon, Undo2, X } from 'lucide-react'
+import { lookupWithVariants, search } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './ImportView'
 import { getEnrichment, type ContentLanguage, type EnrichmentTask, type ExampleResponse } from '../api/enrichment'
 import { getChinesePronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
+import { getChineseFrequencyRank } from '../api/frequency'
 import { useSpeech } from '../api/useSpeech'
-import { createCardFromEntry, saveCardWithUndo } from '../db/cards'
+import { createCardFromEntry, saveCardWithUndo, syncCardToAnki } from '../db/cards'
 import { markKnownForReview, restoreReviewChange, type ReviewChange } from '../db/reviewUndo'
+import { saveReviewQueue } from '../db/reviewQueue'
 import { defaultExample, groupMeanings, type SenseChoice } from './reviewLogic'
 import './ReviewView.css'
 
@@ -17,6 +19,8 @@ interface ReviewViewProps {
   words: ImportedWord[]
   db: IDBPDatabase<any>
   alreadyKnownCount: number
+  initialIndex?: number
+  onExit: () => void
   onDone: () => void
 }
 
@@ -50,6 +54,111 @@ interface ReviewSnapshot {
 interface ReviewUndoStep {
   snapshot: ReviewSnapshot
   change?: ReviewChange
+}
+
+type MobilePanel = 'queue' | 'dictionary' | null
+
+function ReviewQueue({ words, currentIndex }: { words: ImportedWord[]; currentIndex: number }) {
+  const currentItemRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    currentItemRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [currentIndex])
+  return (
+    <div className="review-queue-list">
+      {words.map((item, index) => (
+        <div
+          ref={index === currentIndex ? currentItemRef : undefined}
+          className="review-queue-item"
+          data-state={index === currentIndex ? 'current' : index < currentIndex ? 'reviewed' : 'upcoming'}
+          key={`${item.word}-${index}`}
+        >
+          <span className="review-queue-index">{index + 1}</span>
+          <span className="review-queue-word" lang="zh-Hant">{item.word}</span>
+          {item.context && <span className="review-queue-context">{item.context}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<any>; queuedWords: ImportedWord[]; onAddWord: (word: string) => void }) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<DictEntry[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const trimmed = query.trim()
+    if (!trimmed) {
+      setResults([])
+      setLoading(false)
+      setError(null)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    void search(db, trimmed, 20).then(found => {
+      if (active) setResults(found)
+    }).catch(requestError => {
+      if (active) setError(requestError instanceof Error ? requestError.message : 'Dictionary search failed.')
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [db, query])
+
+  return (
+    <div className="dictionary-sidebar-content">
+      <label className="dictionary-search-label" htmlFor="review-dictionary-search">Dictionary</label>
+      <div className="dictionary-search-control">
+        <SearchIcon size={16} aria-hidden="true" />
+        <input
+          id="review-dictionary-search"
+          type="search"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Search Chinese or an entry"
+          autoComplete="off"
+        />
+      </div>
+      {error && <p className="dictionary-panel-error" role="alert">{error}</p>}
+      {loading && <p className="dictionary-panel-status" role="status">Searching…</p>}
+      {!loading && query.trim() && results.length === 0 && !error && (
+        <p className="dictionary-panel-status">No matching entries.</p>
+      )}
+      <div className="dictionary-sidebar-results">
+        {results.map((entry, index) => {
+          const queued = queuedWords.some(item => item.word === entry.t || item.word === entry.s)
+          return (
+          <article className="dictionary-sidebar-result" key={`${entry.t}-${entry.s}-${entry.p}-${index}`}>
+            <div className="dictionary-result-heading">
+              <strong lang="zh-Hant">{entry.t}</strong>
+              {entry.t !== entry.s && <span lang="zh-Hans">({entry.s})</span>}
+              <button
+                type="button"
+                className="dictionary-add-queue-btn"
+                onClick={() => onAddWord(entry.t)}
+                disabled={queued}
+                aria-label={queued ? `${entry.t} is already in the review queue` : `Add ${entry.t} to review queue`}
+                title={queued ? 'Already in queue' : 'Add to queue'}
+              >
+                {queued ? <Check size={16} aria-hidden="true" /> : '+'}
+              </button>
+            </div>
+            <PronunciationDetails text={entry.t} dictionaryReading={entry.p} />
+            <ul className={entry.definitionLanguage === 'zh' ? 'dictionary-result-definitions target-language' : 'dictionary-result-definitions'}>
+              {entry.d.map((definition, definitionIndex) => (
+                <li key={definitionIndex} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{definition}</li>
+              ))}
+            </ul>
+            {entry.source && <p className="dictionary-result-source">{entry.source}</p>}
+          </article>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 function handleCardClick(event: MouseEvent<HTMLElement>, select: () => void) {
@@ -133,9 +242,10 @@ function PronunciationDetails({ text, dictionaryReading, dictionaryDb, sentenceW
  * 4. Optional: "More context" for AI enrichment
  * 5. "Got it" to continue
  */
-export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewProps) {
+export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onExit, onDone }: ReviewViewProps) {
   const { play, loadingText } = useSpeech()
-  const [currentIndex, setCurrentIndex] = useState(0)
+  const [reviewWords, setReviewWords] = useState<ImportedWord[]>(() => [...words])
+  const [currentIndex, setCurrentIndex] = useState(() => Math.min(initialIndex, Math.max(0, words.length - 1)))
   const [state, setState] = useState<ReviewState>('prompt')
   const [results, setResults] = useState<DictEntry[]>([])
   const [senseChoices, setSenseChoices] = useState<SenseChoice[]>([])
@@ -164,12 +274,13 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
   const [undoing, setUndoing] = useState(false)
   const [canUndo, setCanUndo] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null)
   const requestId = useRef(0)
   const history = useRef<ReviewUndoStep[]>([])
   const restoredNuance = useRef<{ word: string; definitions: string; values: NuanceValues; open: NuanceOpen } | null>(null)
 
-  const currentWord = words[currentIndex]
-  const progress = ((currentIndex) / words.length) * 100
+  const currentWord = reviewWords[currentIndex]
+  const progress = ((currentIndex) / reviewWords.length) * 100
   const { target: targetChoices, localEnglish: dictionaryEnglishChoices, english: englishChoices, selectable } = groupMeanings(senseChoices, englishDefinitions)
   const hasDictionaryDefinitions = senseChoices.some(choice => choice.entry !== null)
   const selectedSenses = selectable.filter(choice => selectedSenseKeys.includes(choice.key))
@@ -178,6 +289,11 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
     ? selectedSenses.map(choice => choice.entry as DictEntry)
     : results
   const exampleReadings = readingEntries.every(entry => entry.p?.trim()) ? readingEntries.map(entry => entry.p) : []
+
+  useEffect(() => {
+    if (reviewWords.length === 0) return
+    void saveReviewQueue(db, { words: reviewWords, currentIndex, alreadyKnownCount })
+  }, [db, reviewWords, currentIndex, alreadyKnownCount])
 
   const resetWord = () => {
     setState('prompt')
@@ -262,7 +378,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
       setLoadingExamples(false)
       setLoadingLookup(false)
       restoredNuance.current = {
-        word: words[previous.index].word,
+        word: reviewWords[previous.index].word,
         definitions: groupMeanings(previous.senseChoices, previous.englishDefinitions).selectable
           .filter(choice => previous.selectedSenseKeys.includes(choice.key))
           .map(choice => choice.definition).join('; ') || previous.exampleDefinition,
@@ -490,7 +606,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
       if (applicableReadings.length > 1) {
         throw new Error('The selected meanings have different pronunciations. Select meanings with one reading before saving.')
       }
-      const [wordReading, examples] = await Promise.all([
+      const [wordReading, examples, frequencyRank] = await Promise.all([
         applicableReadings.length === 1
           ? Promise.resolve(applicableReadings[0])
           : getChinesePronunciation(entry.t, entry.p || undefined),
@@ -499,7 +615,14 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
           translation: translations[example.sentence] ?? example.translation,
           ...(await getSentencePronunciations(example.sentence, currentWord.word, exampleReadings))[0],
         }))),
+        getChineseFrequencyRank(entry.t, entry.s),
       ])
+      const targetDefinitions = selectedSenses
+        .filter(choice => !choice.entry || choice.entry.definitionLanguage === 'zh')
+        .map(choice => choice.definition)
+      const sourceDefinitions = selectedSenses
+        .filter(choice => choice.entry && choice.entry.definitionLanguage !== 'zh')
+        .map(choice => choice.definition)
       const card = createCardFromEntry({
         ...entry,
         t: currentWord.word === entry.s ? entry.t : currentWord.word,
@@ -517,11 +640,21 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
         example: examples[preferredExample],
         userContext: currentWord.context,
       })
+      card.targetDefinitions = targetDefinitions
+      card.sourceDefinitions = sourceDefinitions
+      card.frequencyRank = frequencyRank
       const change = await saveCardWithUndo(db, card)
-      rememberAction(snapshot, change)
-      goNext()
+      try {
+        await syncCardToAnki(db, change.id, 'TEST')
+        history.current = []
+        setCanUndo(false)
+        goNext()
+      } catch (syncError) {
+        rememberAction(snapshot, change)
+        throw syncError
+      }
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not save card draft.')
+      setError(requestError instanceof Error ? requestError.message : 'Could not create the Anki card. The local draft is saved for retry.')
     } finally {
       setSaving(false)
     }
@@ -531,7 +664,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
     requestId.current += 1
     restoredNuance.current = null
     resetWord()
-    if (currentIndex < words.length - 1) {
+    if (currentIndex < reviewWords.length - 1) {
       setCurrentIndex(i => i + 1)
     } else {
       setState('done')
@@ -582,7 +715,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
           {error && <p className="enrichment-error" role="alert">{error}</p>}
           <div className="stats">
             <div className="stat">
-              <span className="stat-value">{words.length}</span>
+              <span className="stat-value">{reviewWords.length}</span>
               <span className="stat-label">words reviewed</span>
             </div>
             <div className="stat">
@@ -692,11 +825,33 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
         <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
       </div>
 
-      <main className="review-shell">
+      <div className="review-mobile-tools" aria-label="Review panels">
+        <button type="button" onClick={() => setMobilePanel('queue')} aria-label="Open review queue">
+          <List size={18} aria-hidden="true" /> Queue
+        </button>
+        <button type="button" onClick={() => setMobilePanel('dictionary')} aria-label="Open dictionary search">
+          <SearchIcon size={18} aria-hidden="true" /> Dictionary
+        </button>
+      </div>
+
+      {mobilePanel && <button type="button" className="review-panel-backdrop" aria-label="Close panel" onClick={() => setMobilePanel(null)} />}
+
+      <div className="review-workspace">
+        <aside className={`review-side-panel review-queue-panel${mobilePanel === 'queue' ? ' is-open' : ''}`} aria-label="Review queue">
+          <div className="review-side-panel-header">
+            <h2>Queue</h2>
+            <button type="button" className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close queue panel">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <ReviewQueue words={reviewWords} currentIndex={currentIndex} />
+        </aside>
+
+        <main className="review-shell">
         <div className="review-toolbar">
           <div>
-            <span className="counter">{currentIndex + 1} / {words.length}</span>
-            <span className="import-summary">{words.length} words · {alreadyKnownCount} already known</span>
+            <span className="counter">{currentIndex + 1} / {reviewWords.length}</span>
+            <span className="import-summary">{reviewWords.length} words · {alreadyKnownCount} already known</span>
           </div>
           <div className="review-toolbar-actions">
             <button
@@ -709,7 +864,7 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
             >
               <Undo2 size={20} aria-hidden="true" />
             </button>
-            <button className="skip-btn" onClick={onDone} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit</button>
+            <button className="skip-btn" onClick={onExit} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit</button>
           </div>
         </div>
 
@@ -855,13 +1010,28 @@ export function ReviewView({ words, db, alreadyKnownCount, onDone }: ReviewViewP
               <div className="generation-actions card-actions">
                 <button className="secondary-btn" onClick={handleSkip} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip this word</button>
                 <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || generatedExamples.length !== 2 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
-                  {saving ? 'Saving…' : 'Save card draft & next'}
+                  {saving ? 'Creating in Anki…' : 'Create in Anki & next'}
                 </button>
               </div>
             </div>
           )}
         </section>
-      </main>
+        </main>
+
+        <aside className={`review-side-panel review-dictionary-panel${mobilePanel === 'dictionary' ? ' is-open' : ''}`} aria-label="Dictionary search panel">
+          <div className="review-side-panel-header">
+            <h2>Dictionary</h2>
+            <button type="button" className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close dictionary panel">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <DictionarySidebar
+            db={db}
+            queuedWords={reviewWords}
+            onAddWord={word => setReviewWords(items => items.some(item => item.word === word) ? items : [...items, { word, context: '' }])}
+          />
+        </aside>
+      </div>
     </div>
   )
 }

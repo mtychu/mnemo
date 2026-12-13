@@ -1,4 +1,7 @@
+import type { Card } from '../db/cards'
+
 const ANKI_CONNECT_URL = 'http://localhost:8765'
+const GLYPH_ZH_MODEL = 'glyph-zh'
 
 interface AnkiResponse<T> {
   result: T
@@ -186,4 +189,108 @@ export async function previewAnkiImport(
     learnedNotes: notes.length,
     words: [...words.values()].sort((a, b) => a.word.localeCompare(b.word, 'zh')),
   }
+}
+
+export interface AnkiNoteSync {
+  noteId: number
+  cardIds: number[]
+}
+
+const GLYPH_ZH_FIELDS = [
+  'index',
+  'vocab',
+  'vocab_reading',
+  'source_language_definition',
+  'target_language_definition',
+  'part_of_speech',
+  'vocab_ruby',
+  'example_sentence',
+  'example_sentence_translation',
+  'example_sentence_2',
+  'example_sentence_translation_2',
+  'example_sentence_3',
+  'example_sentence_translation_3',
+  'vocab_audio',
+  'example_audio',
+  'note_short',
+  'note_full',
+  'cloze_before',
+  'cloze_inside',
+  'cloze_after',
+  'context',
+] as const
+
+function escapeAnkiSearchValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
+function exampleFields(card: Card) {
+  const examples = card.examples?.length ? card.examples : (card.exampleSentence ? [{
+    sentence: card.exampleSentence,
+    translation: card.exampleTranslation,
+  }] : [])
+  return examples.slice(0, 3).map(example => ({
+    sentence: example.sentence ?? '',
+    translation: example.translation ?? '',
+  }))
+}
+
+export function buildGlyphZhFields(card: Card): Record<string, string> {
+  const examples = exampleFields(card)
+  const targetDefinitions = card.targetDefinitions ?? card.definitions
+  return {
+    index: card.frequencyRank?.toString() ?? 'N/A',
+    vocab: card.word,
+    vocab_reading: card.pinyin,
+    source_language_definition: (card.sourceDefinitions ?? []).join('; '),
+    target_language_definition: targetDefinitions.join('; '),
+    part_of_speech: '',
+    vocab_ruby: card.pinyin ? `<ruby>${card.word}<rt>${card.pinyin}</rt></ruby>` : card.word,
+    example_sentence: examples[0]?.sentence ?? '',
+    example_sentence_translation: examples[0]?.translation ?? '',
+    example_sentence_2: examples[1]?.sentence ?? '',
+    example_sentence_translation_2: examples[1]?.translation ?? '',
+    example_sentence_3: examples[2]?.sentence ?? '',
+    example_sentence_translation_3: examples[2]?.translation ?? '',
+    vocab_audio: '',
+    example_audio: '',
+    note_short: card.nuanceTranslations?.en ?? card.nuance ?? '',
+    note_full: [card.nuanceTranslations?.zh, card.userNotes].filter(Boolean).join('\n\n'),
+    cloze_before: '',
+    cloze_inside: '',
+    cloze_after: '',
+    context: card.context ?? '',
+  }
+}
+
+export async function createGlyphZhNote(deck: string, card: Card): Promise<AnkiNoteSync> {
+  const modelFields = await invoke<string[]>('modelFieldNames', { modelName: GLYPH_ZH_MODEL })
+  const missingFields = GLYPH_ZH_FIELDS.filter(field => !modelFields.includes(field))
+  if (missingFields.length) {
+    throw new Error(`glyph-zh is missing fields: ${missingFields.join(', ')}`)
+  }
+
+  const existing = await invoke<number[]>('findNotes', {
+    query: `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" "vocab:${escapeAnkiSearchValue(card.word)}"`,
+  })
+  if (existing.length > 1) {
+    throw new Error(`More than one glyph-zh note exists for ${card.word} in ${deck}.`)
+  }
+
+  const noteId = existing[0] ?? await invoke<number | null>('addNote', {
+    note: {
+      deckName: deck,
+      modelName: GLYPH_ZH_MODEL,
+      fields: buildGlyphZhFields(card),
+      options: {
+        allowDuplicate: false,
+        duplicateScope: 'deck',
+      },
+      tags: ['mnemo'],
+    },
+  })
+  if (noteId === null) throw new Error(`Anki rejected the note for ${card.word}.`)
+
+  const cardIds = await invoke<number[]>('findCards', { query: `nid:${noteId}` })
+  return { noteId, cardIds }
 }

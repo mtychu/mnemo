@@ -5,6 +5,7 @@ model and notes untouched. Run it while Anki is open with AnkiConnect enabled.
 """
 
 import json
+import re
 from typing import Any
 from urllib.request import Request, urlopen
 
@@ -40,6 +41,18 @@ def chinese_template(template: str) -> str:
     )
 
 
+def use_default_card_colors(css: str) -> str:
+    match = re.search(r"(?m)^\.card\s*\{(?P<body>.*?)^\}", css, re.DOTALL)
+    if not match:
+        return css
+    body = re.sub(
+        r"(?m)^\s*(?:color|background(?:-color)?)\s*:[^;]+;\s*",
+        "",
+        match.group("body"),
+    )
+    return css[:match.start()] + f".card {{\n{body.rstrip()}\n}}" + css[match.end():]
+
+
 def create_clone(name: str, language: str, fields: list[str], templates: dict[str, dict[str, str]], css: str) -> bool:
     existing = invoke("modelNames")
     if name in existing:
@@ -63,7 +76,7 @@ def create_clone(name: str, language: str, fields: list[str], templates: dict[st
         "createModel",
         modelName=name,
         inOrderFields=fields,
-        css=css,
+        css=use_default_card_colors(css),
         isCloze=False,
         cardTemplates=card_templates,
     )

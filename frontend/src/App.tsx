@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
+import { Moon, Sun } from 'lucide-react'
 import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary } from './db/dictionary'
+import { clearReviewQueue, loadReviewQueue, saveReviewQueue } from './db/reviewQueue'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { ImportView, type ImportedWord } from './components/ImportView'
@@ -39,14 +41,11 @@ function App() {
       <button
         className="theme-toggle"
         type="button"
-        role="switch"
-        aria-label="Dark mode"
-        aria-checked={theme === 'dark'}
+        aria-label={`Switch to ${nextTheme} theme`}
         title={`Switch to ${nextTheme} theme`}
         onClick={() => setTheme(nextTheme)}
       >
-        <span className="theme-toggle-track" aria-hidden="true"><span /></span>
-        <span>{theme === 'dark' ? 'Dark' : 'Light'}</span>
+        {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
       </button>
       <AppContent />
     </>
@@ -56,6 +55,7 @@ function App() {
 function AppContent() {
   const [view, setView] = useState<View>('lookup')
   const [importedWords, setImportedWords] = useState<ImportedWord[]>([])
+  const [reviewCurrentIndex, setReviewCurrentIndex] = useState(0)
   const [alreadyKnownImportCount, setAlreadyKnownImportCount] = useState(0)
   const [reviewReturnView, setReviewReturnView] = useState<'lookup' | 'anki-import'>('lookup')
   const [query, setQuery] = useState('')
@@ -87,6 +87,14 @@ function AppContent() {
       initPromise = (async () => {
         try {
           dbInstance = await openMnemoDB()
+
+          const savedQueue = await loadReviewQueue(dbInstance)
+          if (savedQueue && savedQueue.words.length > 0) {
+            setImportedWords(savedQueue.words)
+            setReviewCurrentIndex(savedQueue.currentIndex)
+            setAlreadyKnownImportCount(savedQueue.alreadyKnownCount ?? 0)
+            setView('review')
+          }
           
           const loaded = await isDictLoaded(dbInstance)
           
@@ -196,7 +204,9 @@ function AppContent() {
             return
           }
 
+          await saveReviewQueue(dbInstance, { words: unknownWords, currentIndex: 0, alreadyKnownCount: words.length - unknownWords.length })
           setImportedWords(unknownWords)
+          setReviewCurrentIndex(0)
           setAlreadyKnownImportCount(words.length - unknownWords.length)
           setReviewReturnView('lookup')
           setView('review')
@@ -232,7 +242,9 @@ function AppContent() {
             window.alert('All selected suspended words are already in your vocabulary.')
             return
           }
+          await saveReviewQueue(activeDb, { words: unknownWords, currentIndex: 0, alreadyKnownCount: words.length - unknownWords.length })
           setImportedWords(unknownWords)
+          setReviewCurrentIndex(0)
           setAlreadyKnownImportCount(words.length - unknownWords.length)
           setReviewReturnView('anki-import')
           setView('review')
@@ -248,8 +260,12 @@ function AppContent() {
         words={importedWords}
         db={dbInstance}
         alreadyKnownCount={alreadyKnownImportCount}
+        initialIndex={reviewCurrentIndex}
+        onExit={() => setView(reviewReturnView)}
         onDone={() => {
+          if (dbInstance) void clearReviewQueue(dbInstance)
           setImportedWords([])
+          setReviewCurrentIndex(0)
           setView(reviewReturnView)
         }}
       />
