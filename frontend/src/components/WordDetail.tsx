@@ -49,7 +49,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   const [definitionError, setDefinitionError] = useState<string | null>(null)
   const [knownEntry, setKnownEntry] = useState(false)
   const [knownLoading, setKnownLoading] = useState(false)
-  const [markSpellingUnlearned, setMarkSpellingUnlearned] = useState(false)
+  const [markWordFormUnlearned, setMarkWordFormUnlearned] = useState(false)
   const [senseCardStatus, setSenseCardStatus] = useState<'none' | 'draft' | 'synced' | 'failed'>('none')
 
   useEffect(() => {
@@ -265,10 +265,10 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       card.sourceDefinitions = entry.definitionLanguage === 'zh' ? [] : entry.d
       await saveCard(db, card)
       setSenseCardStatus('draft')
-      if (knownEntry && markSpellingUnlearned) {
+      if (knownEntry && markWordFormUnlearned) {
         await removeKnownWord(db, entry.t)
         setKnownEntry(false)
-        setMarkSpellingUnlearned(false)
+        setMarkWordFormUnlearned(false)
       }
       if (selectedExample?.sentence) {
         await markSelectedExampleWordsKnown(db, selectedExample.sentence, entry.t)
@@ -470,10 +470,10 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             <label className="mark-unlearned-option">
               <input
                 type="checkbox"
-                checked={markSpellingUnlearned}
-                onChange={event => setMarkSpellingUnlearned(event.target.checked)}
+                checked={markWordFormUnlearned}
+                onChange={event => setMarkWordFormUnlearned(event.target.checked)}
               />
-              Also mark this spelling unlearned for future text imports
+              Also mark this word form unlearned for future text imports
             </label>
           )}
           {cardError && <p className="enrichment-error" role="alert">{cardError}</p>}

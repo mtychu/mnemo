@@ -7,8 +7,6 @@ export interface AnalyzedTextWord {
   context: string
   exampleSentence: string
   occurrences: number
-  known: boolean
-  forceReview?: boolean
 }
 
 export interface TextAnalysisResult {
@@ -28,7 +26,6 @@ function contextFor(line: string, word: string): string {
 export async function analyzePastedText(
   db: IDBPDatabase<any>,
   text: string,
-  includeKnown = false,
 ): Promise<TextAnalysisResult> {
   const candidates = new Map<string, { context: string; exampleSentence: string; occurrences: number }>()
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
@@ -60,14 +57,15 @@ export async function analyzePastedText(
   for (let index = 0; index < pending.length; index += 250) {
     const batch = pending.slice(index, index + 250)
     const accepted = await Promise.all(batch.map(async ([word, details]) => {
-      const known = knownForms.has(word)
-      if (known) alreadyKnown += 1
-      if (known && !includeKnown) return null
+      if (knownForms.has(word)) {
+        alreadyKnown += 1
+        return null
+      }
       if (!await isDictionaryWord(db, word)) {
         rejectedCandidates += 1
         return null
       }
-      return { word, ...details, known, ...(known ? { forceReview: true } : {}) }
+      return { word, ...details }
     }))
     words.push(...accepted.filter(word => word !== null))
   }

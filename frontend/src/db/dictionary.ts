@@ -561,12 +561,12 @@ export async function removeKnownWord(
  *
  * The generic item type lets callers retain extra fields such as CSV context.
  */
-export async function filterKnownWords<T extends { word: string; forceReview?: boolean }>(
+export async function filterKnownWords<T extends { word: string }>(
   db: IDBPDatabase<MnemoDBSchema>,
   items: T[]
 ): Promise<T[]> {
   const knownWords = new Set(await db.getAllKeys('knownWords'));
-  return items.filter(item => item.forceReview || !knownWords.has(item.word));
+  return items.filter(item => !knownWords.has(item.word));
 }
 
 /**

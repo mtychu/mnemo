@@ -10,8 +10,6 @@ interface ImportedWord {
   word: string
   context: string
   exampleSentence?: string
-  known?: boolean
-  forceReview?: boolean
 }
 
 interface ImportViewProps {
@@ -43,7 +41,6 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
   const [selectedTextWords, setSelectedTextWords] = useState<Set<string>>(new Set())
   const [analyzing, setAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | null>(null)
-  const [includeKnownTextWords, setIncludeKnownTextWords] = useState(false)
   const pageSize = 50
 
   const loadKnownWords = () => Promise.all([db.getAll('knownWords'), db.getAll('cards')]).then(([words, savedCards]) => {
@@ -106,7 +103,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
     setAnalyzing(true)
     setAnalysisError(null)
     try {
-      const result = await analyzePastedText(db, pastedText, includeKnownTextWords)
+      const result = await analyzePastedText(db, pastedText)
       setAnalysis(result)
       setSelectedTextWords(new Set(result.words.map(word => word.word)))
     } catch (error) {
@@ -127,7 +124,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
 
   const handleMarkSelectedKnown = async () => {
     if (!analysis || selectedTextWords.size === 0) return
-    const selected = analysis.words.filter(item => selectedTextWords.has(item.word) && !item.known)
+    const selected = analysis.words.filter(item => selectedTextWords.has(item.word))
     if (selected.length === 0) return
     await importKnownWords(db, selected.map(item => ({
       word: item.word,
@@ -200,14 +197,6 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             aria-label="Chinese text to analyze"
             rows={7}
           />
-          <label className="text-analyzer-known-toggle">
-            <input
-              type="checkbox"
-              checked={includeKnownTextWords}
-              onChange={event => setIncludeKnownTextWords(event.target.checked)}
-            />
-            <span>Include known spellings</span>
-          </label>
           <div className="text-analyzer-actions">
             <button type="button" className="import-btn" onClick={handleAnalyzeText} disabled={analyzing || !pastedText.trim()}>
               {analyzing ? 'Analyzing…' : 'Analyze text'}
@@ -224,16 +213,13 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
               </div>
               <div className="text-analysis-list">
                 {analysis.words.map(item => (
-                  <label className={`text-analysis-item${item.known ? ' is-known' : ''}`} key={item.word}>
+                  <label className="text-analysis-item" key={item.word}>
                     <input
                       type="checkbox"
                       checked={selectedTextWords.has(item.word)}
                       onChange={() => toggleTextWord(item.word)}
                     />
-                    <span className="text-analysis-word" lang="zh-Hant">
-                      {item.word}
-                      {item.known && <small>Known</small>}
-                    </span>
+                    <span className="text-analysis-word" lang="zh-Hant">{item.word}</span>
                     <span className="text-analysis-context" lang="zh-Hant">{item.context}</span>
                     <span className="text-analysis-count">×{item.occurrences}</span>
                   </label>
@@ -243,10 +229,10 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                 <button
                   type="button"
                   className="secondary-text-action"
-                  disabled={!analysis.words.some(item => selectedTextWords.has(item.word) && !item.known)}
+                  disabled={selectedTextWords.size === 0}
                   onClick={() => void handleMarkSelectedKnown()}
                 >
-                  Mark {analysis.words.filter(item => selectedTextWords.has(item.word) && !item.known).length} known
+                  Mark {selectedTextWords.size} known
                 </button>
                 <button
                   type="button"
@@ -256,8 +242,6 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                     word: item.word,
                     context: pasteContext.trim(),
                     exampleSentence: item.exampleSentence,
-                    known: item.known,
-                    forceReview: item.forceReview,
                   })))}
                 >
                   Review {selectedTextWords.size} selected

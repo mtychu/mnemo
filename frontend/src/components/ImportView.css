@@ -133,17 +133,6 @@
   border-color: var(--accent);
 }
 
-.text-analyzer-known-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.text-analyzer-known-toggle input,
 .text-analysis-item input {
   accent-color: var(--accent);
 }
@@ -224,16 +213,6 @@
   font-family: var(--cjk-serif);
   font-size: 1.05rem;
   overflow-wrap: anywhere;
-}
-
-.text-analysis-word small {
-  padding: 2px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  color: var(--success);
-  font-family: var(--sans);
-  font-size: 0.62rem;
-  line-height: 1;
 }
 
 .text-analysis-context {
