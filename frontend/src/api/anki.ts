@@ -1,4 +1,5 @@
 import type { Card } from '../db/cards'
+import { getCachedSpeech } from './speechCache'
 
 const ANKI_CONNECT_URL = 'http://localhost:8765'
 const GLYPH_ZH_MODEL = 'glyph-zh'
@@ -41,6 +42,9 @@ async function invoke<T>(action: string, params: Record<string, unknown> = {}): 
     throw new Error('Could not connect to AnkiConnect. Make sure Anki is open and localhost access is enabled.')
   }
 
+  if (response.status === 403) {
+    throw new Error('AnkiConnect blocked this browser origin. Add the mnemo Vite URL to webCorsOriginList in the AnkiConnect config, then restart Anki.')
+  }
   if (!response.ok) {
     throw new Error(`AnkiConnect returned HTTP ${response.status}.`)
   }
@@ -52,6 +56,28 @@ async function invoke<T>(action: string, params: Record<string, unknown> = {}): 
 
 export async function getAnkiOptions(): Promise<{ decks: string[] }> {
   return { decks: await invoke<string[]>('deckNames') }
+}
+
+export async function getAnkiModelsForScope(decks: string[], allDecks = false): Promise<AnkiModel[]> {
+  if (allDecks) {
+    const names = await invoke<string[]>('modelNames')
+    return Promise.all(names.map(async name => ({
+      name,
+      fields: await invoke<string[]>('modelFieldNames', { modelName: name }),
+    }))).then(models => models.sort((first, second) => first.name.localeCompare(second.name)))
+  }
+  const models = new Map<string, AnkiModel>()
+  for (const deck of decks) {
+    for (const model of await getAnkiModelsForDeck(deck)) {
+      if (!models.has(model.name)) models.set(model.name, model)
+    }
+  }
+  return [...models.values()].sort((first, second) => first.name.localeCompare(second.name))
+}
+
+export async function getAnkiTemplates(modelName: string): Promise<Array<{ name: string; ord: number }>> {
+  const templates = await invoke<Record<string, { Front: string; Back: string }>>('modelTemplates', { modelName })
+  return Object.keys(templates).map((name, ord) => ({ name, ord }))
 }
 
 export async function getAnkiModelsForDeck(deck: string): Promise<AnkiModel[]> {
@@ -103,12 +129,6 @@ function cleanField(value: string): string {
     .trim()
 }
 
-const FUNCTION_WORDS = new Set([
-  '我', '你', '他', '她', '它', '的', '了', '嗎', '吗', '呢', '吧', '啊',
-  '在', '有', '是', '和', '跟', '與', '与', '也', '都', '很', '不', '沒', '没',
-  '這', '这', '那', '哪', '就', '才', '會', '会', '能', '要', '把', '被',
-])
-
 function normalizeChineseText(value: string): string {
   return value
     .replace(/[，。！？；：、“”‘’（）【】《》]/g, ' ')
@@ -116,7 +136,7 @@ function normalizeChineseText(value: string): string {
     .trim()
 }
 
-function tokenizeChinese(sentence: string): string[] {
+export function tokenizeChinese(sentence: string): string[] {
   sentence = normalizeChineseText(sentence)
   const Segmenter = (Intl as typeof Intl & {
     Segmenter?: new (locale: string, options: { granularity: string }) => {
@@ -137,10 +157,83 @@ function tokenizeChinese(sentence: string): string[] {
 function tokenizeVocabulary(value: string): string[] {
   const normalized = normalizeChineseText(value)
   const tokens = tokenizeChinese(normalized)
+  const compact = normalized.replace(/\s+/g, '')
+  const isWholeExpression = /^[\u3400-\u9fff]+$/.test(compact)
+  return [...new Set([...(isWholeExpression ? [compact] : []), ...tokens])]
+}
 
-  // Keep the original value as a fallback for an unusual but valid entry
-  // that the browser segmenter cannot split into Chinese tokens.
-  return tokens.length > 0 ? tokens : [normalized]
+export function sentencePhraseCandidates(sentence: string, maxLength = 6): string[] {
+  const compactRuns = normalizeChineseText(sentence).split(/[^\u3400-\u9fff]+/).filter(Boolean)
+  const candidates = new Set<string>(tokenizeChinese(sentence))
+  for (const run of compactRuns) {
+    const characters = [...run]
+    for (let length = 1; length <= Math.min(maxLength, characters.length); length += 1) {
+      for (let start = 0; start + length <= characters.length; start += 1) {
+        candidates.add(characters.slice(start, start + length).join(''))
+      }
+    }
+  }
+  return [...candidates]
+}
+
+export interface VocabularyBuildOptions {
+  decks: string[]
+  noteType: string
+  vocabField: string
+  sentenceFields: string[]
+  cardState: 'all' | 'reviewed' | 'new' | 'suspended' | 'leeches'
+  templateOrd?: number
+}
+
+export async function previewAnkiVocabulary(options: VocabularyBuildOptions): Promise<AnkiPreview> {
+  const stateQuery = options.cardState === 'new'
+    ? 'is:new -is:suspended'
+    : options.cardState === 'suspended'
+      ? 'is:suspended'
+      : options.cardState === 'leeches'
+        ? 'tag:leech'
+        : 'is:review -is:suspended -tag:leech'
+  const deckQuery = options.decks.length ? `(${options.decks.map(deck => `deck:"${escapeAnkiSearchValue(deck)}"`).join(' OR ')})` : ''
+  const cardIds = await invoke<number[]>('findCards', {
+    query: [deckQuery, `note:"${escapeAnkiSearchValue(options.noteType)}"`, stateQuery].filter(Boolean).join(' '),
+  })
+  if (!cardIds.length) return { learnedNotes: 0, words: [] }
+
+  const cards = (await invoke<Array<{ note: number; ord: number }>>('cardsInfo', { cards: cardIds }))
+    .filter(card => options.templateOrd === undefined || card.ord === options.templateOrd)
+  const noteIds = [...new Set(cards.map(card => card.note))]
+  if (!noteIds.length) return { learnedNotes: 0, words: [] }
+  const notes = await invoke<Array<{ fields: Record<string, { value: string }> }>>('notesInfo', { notes: noteIds })
+  const words = new Map<string, AnkiWord>()
+
+  for (const note of notes) {
+    const vocab = cleanField(note.fields[options.vocabField]?.value ?? '')
+    const vocabWords = tokenizeVocabulary(vocab)
+    const sentenceWords = options.sentenceFields.flatMap(field =>
+      sentencePhraseCandidates(cleanField(note.fields[field]?.value ?? '')),
+    )
+    const candidates = [
+      ...vocabWords.map(word => ({ word, kind: 'vocabulary' as const })),
+      ...sentenceWords.map(word => ({ word, kind: 'example' as const })),
+    ]
+    for (const candidate of candidates) {
+      if (!candidate.word) continue
+      const existing = words.get(candidate.word)
+      if (existing?.kind === 'vocabulary' && candidate.kind === 'example') continue
+      words.set(candidate.word, {
+        word: candidate.word,
+        simplified: candidate.word,
+        traditional: candidate.word,
+        source: 'anki',
+        kind: candidate.kind,
+      })
+    }
+  }
+
+  return {
+    learnedNotes: notes.length,
+    words: [...words.values()].sort((first, second) => first.word.localeCompare(second.word, 'zh')),
+  }
 }
 
 export async function previewAnkiImport(
@@ -150,7 +243,7 @@ export async function previewAnkiImport(
   sentenceField: string,
   mode: AnkiImportMode,
 ): Promise<AnkiPreview> {
-  const stateQuery = mode === 'learned' ? 'is:review -is:suspended' : 'is:suspended'
+  const stateQuery = mode === 'learned' ? 'is:review -is:suspended -tag:leech' : 'is:suspended'
   const query = `deck:"${deck}" note:"${noteType}" ${stateQuery}`
   const cardIds = await invoke<number[]>('findCards', { query })
   if (cardIds.length === 0) return { learnedNotes: 0, words: [] }
@@ -165,7 +258,7 @@ export async function previewAnkiImport(
     const sentence = cleanField(note.fields[sentenceField]?.value ?? '')
     const vocabWords = tokenizeVocabulary(vocab)
     const sentenceWords = mode === 'learned'
-      ? tokenizeChinese(sentence).filter(word => word.length > 1 && !FUNCTION_WORDS.has(word))
+      ? tokenizeChinese(sentence)
       : []
     const candidates = [
       ...sentenceWords.map(word => ({ word, kind: 'example' as const })),
@@ -224,73 +317,163 @@ function escapeAnkiSearchValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
+function fieldValue(value: string | undefined, fallback = 'N/A'): string {
+  const trimmed = value?.trim()
+  return trimmed || fallback
+}
+
 function exampleFields(card: Card) {
   const examples = card.examples?.length ? card.examples : (card.exampleSentence ? [{
     sentence: card.exampleSentence,
     translation: card.exampleTranslation,
   }] : [])
   return examples.slice(0, 3).map(example => ({
-    sentence: example.sentence ?? '',
-    translation: example.translation ?? '',
+    sentence: fieldValue(example.sentence),
+    translation: fieldValue(example.translation),
   }))
+}
+
+function clozeFields(word: string, sentence?: string): { before: string; inside: string; after: string } {
+  if (!sentence || sentence === 'N/A') return { before: 'N/A', inside: 'N/A', after: 'N/A' }
+  const wordIndex = sentence.indexOf(word)
+  if (wordIndex < 0) return { before: 'N/A', inside: 'N/A', after: 'N/A' }
+  return {
+    before: fieldValue(sentence.slice(0, wordIndex)),
+    inside: word,
+    after: fieldValue(sentence.slice(wordIndex + word.length)),
+  }
 }
 
 export function buildGlyphZhFields(card: Card): Record<string, string> {
   const examples = exampleFields(card)
-  const targetDefinitions = card.targetDefinitions ?? card.definitions
+  const sourceDefinitions = card.sourceDefinitions?.length ? card.sourceDefinitions : card.definitions
+  const targetDefinitions = card.targetDefinitions ?? []
+  const cloze = clozeFields(card.word, examples[0]?.sentence)
   return {
     index: card.frequencyRank?.toString() ?? 'N/A',
-    vocab: card.word,
-    vocab_reading: card.pinyin,
-    source_language_definition: (card.sourceDefinitions ?? []).join('; '),
-    target_language_definition: targetDefinitions.join('; '),
-    part_of_speech: '',
-    vocab_ruby: card.pinyin ? `<ruby>${card.word}<rt>${card.pinyin}</rt></ruby>` : card.word,
-    example_sentence: examples[0]?.sentence ?? '',
-    example_sentence_translation: examples[0]?.translation ?? '',
-    example_sentence_2: examples[1]?.sentence ?? '',
-    example_sentence_translation_2: examples[1]?.translation ?? '',
-    example_sentence_3: examples[2]?.sentence ?? '',
-    example_sentence_translation_3: examples[2]?.translation ?? '',
-    vocab_audio: '',
-    example_audio: '',
-    note_short: card.nuanceTranslations?.en ?? card.nuance ?? '',
-    note_full: [card.nuanceTranslations?.zh, card.userNotes].filter(Boolean).join('\n\n'),
-    cloze_before: '',
-    cloze_inside: '',
-    cloze_after: '',
-    context: card.context ?? '',
+    vocab: fieldValue(card.word),
+    vocab_reading: fieldValue(card.pinyin),
+    source_language_definition: fieldValue(sourceDefinitions.join('; ')),
+    target_language_definition: fieldValue(targetDefinitions.join('; ')),
+    part_of_speech: fieldValue(card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech, '-'),
+    vocab_ruby: fieldValue(card.pinyin ? `<ruby>${card.word}<rt>${card.pinyin}</rt></ruby>` : card.word),
+    example_sentence: examples[0]?.sentence ?? 'N/A',
+    example_sentence_translation: examples[0]?.translation ?? 'N/A',
+    example_sentence_2: examples[1]?.sentence ?? 'N/A',
+    example_sentence_translation_2: examples[1]?.translation ?? 'N/A',
+    example_sentence_3: examples[2]?.sentence ?? 'N/A',
+    example_sentence_translation_3: examples[2]?.translation ?? 'N/A',
+    vocab_audio: 'N/A',
+    example_audio: 'N/A',
+    note_short: fieldValue(card.nuanceTranslations?.en ?? card.nuance),
+    note_full: fieldValue([card.nuanceTranslations?.zh, card.userNotes].filter(Boolean).join('\n\n')),
+    cloze_before: cloze.before,
+    cloze_inside: cloze.inside,
+    cloze_after: cloze.after,
+    context: fieldValue(card.context),
   }
 }
 
-export async function createGlyphZhNote(deck: string, card: Card): Promise<AnkiNoteSync> {
+async function fetchTtsBlob(text: string): Promise<Blob> {
+  return getCachedSpeech(text, async () => {
+    const response = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    if (!response.ok) {
+      const data = await response.json().catch(() => null) as { error?: string } | null
+      throw new Error(data?.error || 'Could not generate card audio.')
+    }
+    return response.blob()
+  })
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary)
+}
+
+async function storeAudio(text: string, kind: 'word' | 'example'): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${kind}:${text}`))
+  const hash = Array.from(new Uint8Array(digest)).slice(0, 12).map(byte => byte.toString(16).padStart(2, '0')).join('')
+  const filename = `mnemo-${kind}-${hash}.mp3`
+  const audio = await fetchTtsBlob(text)
+  const stored = await invoke<string>('storeMediaFile', {
+    filename,
+    data: await blobToBase64(audio),
+    deleteExisting: true,
+  })
+  return `[sound:${stored}]`
+}
+
+async function senseTag(card: Card): Promise<string | undefined> {
+  if (!card.senseKey) return undefined
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(card.senseKey))
+  const hash = Array.from(new Uint8Array(digest)).slice(0, 8).map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return `mnemo-sense-${hash}`
+}
+
+export async function syncGlyphZhNote(deck: string, card: Card, knownNoteId?: number): Promise<AnkiNoteSync> {
   const modelFields = await invoke<string[]>('modelFieldNames', { modelName: GLYPH_ZH_MODEL })
   const missingFields = GLYPH_ZH_FIELDS.filter(field => !modelFields.includes(field))
   if (missingFields.length) {
     throw new Error(`glyph-zh is missing fields: ${missingFields.join(', ')}`)
   }
 
-  const existing = await invoke<number[]>('findNotes', {
-    query: `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" "vocab:${escapeAnkiSearchValue(card.word)}"`,
-  })
+  const liveKnownNote = knownNoteId
+    ? await invoke<Array<{ noteId: number; modelName: string }>>('notesInfo', { notes: [knownNoteId] })
+    : []
+  const tag = await senseTag(card)
+  const existing = liveKnownNote.length && liveKnownNote[0].modelName === GLYPH_ZH_MODEL
+    ? [knownNoteId as number]
+    : await invoke<number[]>('findNotes', {
+        query: tag
+          ? `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" tag:${tag}`
+          : `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" "vocab:${escapeAnkiSearchValue(card.word)}"`,
+      })
   if (existing.length > 1) {
     throw new Error(`More than one glyph-zh note exists for ${card.word} in ${deck}.`)
   }
 
-  const noteId = existing[0] ?? await invoke<number | null>('addNote', {
-    note: {
-      deckName: deck,
-      modelName: GLYPH_ZH_MODEL,
-      fields: buildGlyphZhFields(card),
-      options: {
-        allowDuplicate: false,
-        duplicateScope: 'deck',
+  const examples = exampleFields(card)
+  const [vocabAudio, exampleAudio] = await Promise.all([
+    storeAudio(card.word, 'word'),
+    examples[0]?.sentence && examples[0].sentence !== 'N/A'
+      ? storeAudio(examples[0].sentence, 'example')
+      : Promise.resolve('N/A'),
+  ])
+  const fields = {
+    ...buildGlyphZhFields(card),
+    vocab_audio: vocabAudio,
+    example_audio: exampleAudio,
+  }
+  let noteId = existing[0]
+  if (noteId !== undefined) {
+    await invoke('updateNoteFields', { note: { id: noteId, fields } })
+  } else {
+    const created = await invoke<number | null>('addNote', {
+      note: {
+        deckName: deck,
+        modelName: GLYPH_ZH_MODEL,
+        fields,
+        options: {
+          allowDuplicate: true,
+          duplicateScope: 'deck',
+        },
+        tags: ['mnemo', ...(tag ? [tag] : [])],
       },
-      tags: ['mnemo'],
-    },
-  })
-  if (noteId === null) throw new Error(`Anki rejected the note for ${card.word}.`)
+    })
+    if (created === null) throw new Error(`Anki rejected the note for ${card.word}.`)
+    noteId = created
+  }
 
   const cardIds = await invoke<number[]>('findCards', { query: `nid:${noteId}` })
   return { noteId, cardIds }
 }
+
+export const createGlyphZhNote = syncGlyphZhNote

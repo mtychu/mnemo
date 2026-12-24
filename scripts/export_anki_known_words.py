@@ -24,7 +24,7 @@ from urllib.request import Request, urlopen
 
 DEFAULT_URL = "http://localhost:8765"
 DEFAULT_DECK = "中文"
-REVIEW_QUERY = "is:review -is:suspended"
+REVIEW_QUERY = "is:review -is:suspended -tag:leech"
 
 
 class AnkiConnectError(RuntimeError):

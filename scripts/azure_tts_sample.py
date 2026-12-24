@@ -16,7 +16,7 @@ VOICES = (
     "zh-TW-YunJheNeural",
 )
 DEFAULT_TEXT = "\u9019\u5bb6\u5496\u5561\u5e97\u7684\u5496\u5561\u5f88\u597d\u559d\u3002"
-DEFAULT_OUTPUT = Path(tempfile.gettempdir()) / "mnemo-azure-speech.wav"
+DEFAULT_OUTPUT = Path(tempfile.gettempdir()) / "mnemo-azure-speech.mp3"
 
 
 def build_request(text: str, voice: str, region: str, key: str) -> Request:
@@ -37,7 +37,7 @@ def build_request(text: str, voice: str, region: str, key: str) -> Request:
         headers={
             "Ocp-Apim-Subscription-Key": key,
             "Content-Type": "application/ssml+xml",
-            "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+            "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
             "User-Agent": "mnemo-tts-sample",
         },
         method="POST",

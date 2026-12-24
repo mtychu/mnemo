@@ -15,7 +15,7 @@ function rememberAudio(text: string, audio: Blob): void {
 async function storeAudio(cache: Cache, cacheKey: string, audio: Blob): Promise<void> {
   try {
     await cache.put(cacheKey, new Response(audio, {
-      headers: { 'Content-Type': audio.type || 'audio/wav' },
+      headers: { 'Content-Type': audio.type || 'audio/mpeg' },
     }))
   } catch {
     // Audio playback should work even when browser storage is unavailable.

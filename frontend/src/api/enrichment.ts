@@ -36,9 +36,10 @@ export interface ExampleResponse {
   pinyin?: string             // Computed locally for Chinese
   zhuyin?: string             // Computed locally for Chinese
   furigana?: string           // For Japanese
+  source?: 'generated' | 'user'
 }
 
-export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'nuance' | 'examples'
+export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'nuance' | 'examples' | 'part_of_speech'
 export type ContentLanguage = 'en' | 'zh'
 
 export interface EnrichmentRequest {
@@ -51,12 +52,15 @@ export interface EnrichmentRequest {
   language: ContentLanguage
   exampleCount?: 1 | 2
   includeTranslation?: boolean
+  difficulty?: 'beginner' | 'intermediate' | 'advanced'
+  avoidExamples?: string[]
 }
 
 export interface EnrichmentResult {
   definitions?: string[]
   nuance?: string
   translation?: string
+  partOfSpeech?: string
   examples?: ExampleResponse[]
 }
 
@@ -104,19 +108,30 @@ export async function getEnrichment(
   if (cached) return cached
 
   let response: Response
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 45_000)
   try {
     response = await fetch('/api/enrich', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req),
+      signal: controller.signal,
     })
-  } catch {
+  } catch (requestError) {
+    if (requestError instanceof DOMException && requestError.name === 'AbortError') {
+      throw new Error('Card enrichment timed out after 45 seconds. Try again later.')
+    }
     throw new Error('Could not reach the local enrichment service. Make sure it is running.')
+  } finally {
+    window.clearTimeout(timeout)
   }
 
   if (!response.ok) {
     const data = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(data?.error || 'Card enrichment failed.')
+    if (response.status === 502 || response.status === 503) {
+      throw new Error('The local enrichment service is unavailable. Start it with `python3 -m scripts.azure_tts_server`.')
+    }
+    throw new Error(data?.error || `Card enrichment failed with HTTP ${response.status}.`)
   }
 
   const result = await response.json() as EnrichmentResult

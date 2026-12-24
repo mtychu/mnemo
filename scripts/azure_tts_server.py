@@ -40,6 +40,13 @@ def build_output_schema(task: str, example_count: int, definition_count: int = 0
             "required": ["nuance"],
             "additionalProperties": False,
         }
+    if task == "part_of_speech":
+        return {
+            "type": "object",
+            "properties": {"part_of_speech": {"type": "string"}},
+            "required": ["part_of_speech"],
+            "additionalProperties": False,
+        }
     if task == "translate_example":
         return {
             "type": "object",
@@ -97,9 +104,11 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
     language = payload.get("language", "en")
     example_count = payload.get("exampleCount", 1)
     include_translation = payload.get("includeTranslation", False)
+    difficulty = payload.get("difficulty", "intermediate")
+    avoid_examples = payload.get("avoidExamples", [])
     if not isinstance(word, str) or not word.strip() or len(word) > 100:
         raise ValueError("Word must contain 1 to 100 characters.")
-    if task not in ("definitions", "translate_definitions", "translate_example", "nuance", "examples"):
+    if task not in ("definitions", "translate_definitions", "translate_example", "nuance", "examples", "part_of_speech"):
         raise ValueError("Invalid enrichment task.")
     if task == "translate_example" and (not isinstance(sentence, str) or not sentence.strip() or len(sentence) > 500):
         raise ValueError("Example sentence must contain 1 to 500 characters.")
@@ -117,6 +126,14 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
         raise ValueError("Language must be en or zh.")
     if task == "examples" and (type(example_count) is not int or example_count not in (1, 2) or not isinstance(include_translation, bool)):
         raise ValueError("Examples must request one or two sentences and a translation setting.")
+    if task == "examples" and difficulty not in ("beginner", "intermediate", "advanced"):
+        raise ValueError("Examples difficulty must be beginner, intermediate, or advanced.")
+    if task == "examples" and (
+        not isinstance(avoid_examples, list)
+        or len(avoid_examples) > 10
+        or not all(isinstance(item, str) and len(item) <= 500 for item in avoid_examples)
+    ):
+        raise ValueError("Examples must provide at most 10 previous sentences to avoid.")
 
     endpoint = config["AZURE_LUNA_ENDPOINT"].strip()
     parsed_endpoint = urlsplit(endpoint)
@@ -141,6 +158,8 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
     if task == "examples":
         prompt["example_count"] = example_count
         prompt["include_english_translation"] = include_translation
+        prompt["difficulty"] = difficulty
+        prompt["avoid_examples"] = avoid_examples
     elif task == "translate_definitions":
         prompt["dictionary_definitions"] = definitions
     elif task == "translate_example":
@@ -160,10 +179,18 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
             "if the word has no notable nuance, say so plainly."
         ),
         "translate_example": "Translate the example sentence into natural English. Return only the translation.",
+        "part_of_speech": (
+            "Identify the word's primary part of speech in Traditional Chinese. Return one concise label "
+            "such as 名詞, 動詞, 形容詞, 副詞, 代名詞, 介系詞, 連接詞, 量詞, 助詞, 感嘆詞, or 詞組."
+        ),
         "examples": (
             f"Return exactly {example_count} natural Taiwan Mandarin example sentence(s) using the "
             "word in the selected sense. Write examples in Traditional Chinese. If two are requested, "
-            "make them distinct. The second slot must be empty when one is requested. "
+            "make them distinct, and do not repeat or lightly paraphrase any avoid_examples. "
+            f"Target {difficulty} difficulty. For beginner difficulty, use short, concrete sentences "
+            "with common grammar and no idioms, literary wording, embedded clauses, or extra names. "
+            "The target word should be the only genuinely unfamiliar word. The second slot must be empty "
+            "when one is requested. "
             + ("Include a concise English translation for each sentence." if include_translation else "Leave translations empty.")
         ),
     }
@@ -247,6 +274,11 @@ def generate_card_content(
         if not isinstance(nuance, str) or not nuance.strip():
             raise ValueError("The model returned no usage nuance.")
         return {"nuance": nuance.strip()}
+    if task == "part_of_speech":
+        part_of_speech = content.get("part_of_speech")
+        if not isinstance(part_of_speech, str) or not part_of_speech.strip():
+            raise ValueError("The model returned no part of speech.")
+        return {"partOfSpeech": part_of_speech.strip()}
     if task == "translate_example":
         translation = content.get("translation")
         if not isinstance(translation, str) or not translation.strip():
@@ -355,7 +387,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
         except (HTTPError, URLError, OSError, ValueError):
             self.error_response(502, "Azure Speech request failed. Check your key, region, and quota.")
             return
-        self.respond(200, "audio/wav", audio)
+        self.respond(200, "audio/mpeg", audio)
 
     def log_message(self, format: str, *args: object) -> None:
         return

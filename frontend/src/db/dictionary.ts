@@ -29,6 +29,8 @@ export interface DictEntry {
   s: string;      // simplified characters  
   p: string;      // pinyin with tone numbers
   d: string[];    // definitions array
+  pos?: string;
+  senseId?: string;
   source?: string;
   definitionLanguage?: 'zh' | 'en';
 }
@@ -64,6 +66,73 @@ export function parseMoeDictionary(data: unknown): DictEntry[] {
   }
   if (!entries.length) throw new Error('No MOE dictionary definitions were found in this file.');
   return entries;
+}
+
+const WIKTIONARY_POS_LABELS: Record<string, string> = {
+  adj: '形容詞',
+  adv: '副詞',
+  noun: '名詞',
+  verb: '動詞',
+  classifier: '量詞',
+  conj: '連接詞',
+  det: '限定詞',
+  intj: '感嘆詞',
+  name: '專有名詞',
+  num: '數詞',
+  particle: '助詞',
+  phrase: '詞組',
+  postp: '後置詞',
+  prep: '介系詞',
+  pron: '代名詞',
+  proverb: '諺語',
+  suffix: '後綴',
+  prefix: '前綴',
+}
+
+interface WiktionarySense {  t?: unknown;
+  s?: unknown;
+  p?: unknown;
+  d?: unknown;
+  pos?: unknown;
+  senseId?: unknown;
+  source?: unknown;
+  definitionLanguage?: unknown;
+}
+
+export function parseWiktionaryDictionary(data: unknown): DictEntry[] {
+  if (!Array.isArray(data)) throw new Error('Expected a Wiktionary sense JSON array.')
+  const entries: DictEntry[] = []
+  for (const item of data as WiktionarySense[]) {
+    if (!item || typeof item.t !== 'string' || !Array.isArray(item.d)) continue
+    const definitions = item.d.filter((definition): definition is string => typeof definition === 'string' && definition.trim().length > 0)
+    if (!definitions.length) continue
+    entries.push({
+      t: item.t,
+      s: typeof item.s === 'string' ? item.s : item.t,
+      p: typeof item.p === 'string' ? item.p : '',
+      d: definitions,
+      pos: typeof item.pos === 'string' ? WIKTIONARY_POS_LABELS[item.pos] : undefined,
+      senseId: typeof item.senseId === 'string' ? item.senseId : undefined,
+      source: 'Wiktionary (Kaikki)',
+      definitionLanguage: 'en',
+    })
+  }
+  if (!entries.length) throw new Error('No Wiktionary senses were found in this file.')
+  return entries
+}
+
+export async function importWiktionaryDictionary(db: IDBPDatabase<MnemoDBSchema>, data: unknown): Promise<number> {
+  const entries = parseWiktionaryDictionary(data)
+  const transaction = db.transaction(['entries', 'meta'], 'readwrite')
+  const existing = await transaction.objectStore('meta').get('wiktionaryDictionaryImported')
+  if (existing === 'true') {
+    await transaction.done
+    throw new Error('The Wiktionary dictionary has already been imported.')
+  }
+  for (const entry of entries) await transaction.objectStore('entries').add(entry)
+  await transaction.objectStore('meta').put('true', 'wiktionaryDictionaryImported')
+  await transaction.done
+  return entries.length
 }
 
 export async function importMoeDictionary(db: IDBPDatabase<MnemoDBSchema>, data: unknown): Promise<number> {
@@ -121,10 +190,13 @@ interface MnemoDBSchema extends DBSchema {
       simplified: string;
       pinyin: string;
       zhuyin?: string;
+      partOfSpeech?: string;
       definitions: string[];
       sourceDefinitions?: string[];
       targetDefinitions?: string[];
       dictionarySources?: string[];
+      senseKey?: string;
+      senseId?: string;
       frequencyRank?: number;
       examples?: ExampleResponse[];
       nuance?: string;
@@ -141,6 +213,9 @@ interface MnemoDBSchema extends DBSchema {
       createdAt: string;
       lastReviewed?: string;
       reviewCount: number;
+      syncState?: 'ready' | 'syncing' | 'synced' | 'failed';
+      syncError?: string;
+      updatedAt?: string;
       anki?: {
         deck: string;
         noteType: string;
@@ -458,17 +533,40 @@ export async function isWordKnown(
   return entry !== undefined;
 }
 
+export async function getKnownWordEntry(
+  db: IDBPDatabase<MnemoDBSchema>,
+  word: string,
+): Promise<KnownWord | undefined> {
+  const exact = await db.get('knownWords', word)
+  if (exact) return exact
+  const transaction = db.transaction('knownWords', 'readonly')
+  const [traditional, simplified] = await Promise.all([
+    transaction.store.index('traditional').get(word),
+    transaction.store.index('simplified').get(word),
+  ])
+  return traditional ?? simplified
+}
+
+export async function removeKnownWord(
+  db: IDBPDatabase<MnemoDBSchema>,
+  word: string,
+): Promise<KnownWord | undefined> {
+  const existing = await getKnownWordEntry(db, word)
+  if (existing) await db.delete('knownWords', existing.word)
+  return existing
+}
+
 /**
  * Remove words already present in the persistent vocabulary store.
  *
  * The generic item type lets callers retain extra fields such as CSV context.
  */
-export async function filterKnownWords<T extends { word: string }>(
+export async function filterKnownWords<T extends { word: string; forceReview?: boolean }>(
   db: IDBPDatabase<MnemoDBSchema>,
   items: T[]
 ): Promise<T[]> {
   const knownWords = new Set(await db.getAllKeys('knownWords'));
-  return items.filter(item => !knownWords.has(item.word));
+  return items.filter(item => item.forceReview || !knownWords.has(item.word));
 }
 
 /**
