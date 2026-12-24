@@ -1,0 +1,342 @@
+.card-sync-view {
+  width: min(100%, 760px);
+  min-height: 100vh;
+  margin: 0 auto;
+}
+
+.card-sync-header {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  padding: 64px 20px 18px;
+  text-align: center;
+}
+
+.card-sync-header h1 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.card-sync-header p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.card-sync-back,
+.card-sync-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.card-sync-content {
+  padding: 0 20px 36px;
+}
+
+.card-sync-deck-label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.card-sync-deck-label select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.card-sync-list-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 24px 0 10px;
+}
+
+.card-sync-list-heading strong,
+.card-sync-list-heading span {
+  display: block;
+}
+
+.card-sync-list-heading strong {
+  color: var(--text-h);
+  font-size: 0.95rem;
+}
+
+.card-sync-list-heading span {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.card-sync-list-heading button {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.card-sync-list {
+  display: grid;
+  gap: 14px;
+}
+
+.card-sync-item {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+
+.card-sync-item[data-state='failed'] {
+  border-color: var(--danger);
+}
+
+.card-sync-item-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.card-sync-preview-label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.card-sync-state {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.card-sync-state span {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.card-sync-item[data-state='failed'] .card-sync-state span,
+.card-sync-item-error,
+.card-sync-error {
+  color: var(--danger);
+}
+
+.card-sync-state small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.card-sync-preview {
+  display: grid;
+  gap: 15px;
+  padding: 20px;
+}
+
+.card-sync-preview-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.card-sync-preview-vocab {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-h);
+  text-align: center;
+}
+
+.card-sync-preview-vocab > span {
+  font-family: var(--cjk-serif);
+  font-size: 2.6rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.card-sync-preview-vocab small {
+  color: var(--text-muted);
+  font-size: 1rem;
+}
+
+.card-sync-preview-reading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  color: var(--accent);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.card-sync-preview-definitions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.card-sync-preview-definitions:has(section:only-child) {
+  grid-template-columns: 1fr;
+}
+
+.card-sync-preview-definitions section,
+.card-sync-preview-examples section {
+  min-width: 0;
+  padding: 11px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg);
+}
+
+.card-sync-preview-definitions span,
+.card-sync-preview-examples span,
+.card-sync-preview-context span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.67rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.card-sync-preview-definitions p,
+.card-sync-preview-examples p,
+.card-sync-preview-note,
+.card-sync-preview-context {
+  margin: 5px 0 0;
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.card-sync-preview-examples {
+  display: grid;
+  gap: 8px;
+}
+
+.card-sync-preview-examples p {
+  font-family: var(--cjk-serif);
+  font-size: 1rem;
+}
+
+.card-sync-preview-examples small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.card-sync-preview-note,
+.card-sync-preview-context {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.card-sync-preview-context span {
+  margin-bottom: 4px;
+}
+
+.card-sync-item-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--danger);
+  background: var(--danger-dim);
+  font-size: 0.78rem;
+}
+
+.card-sync-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 16px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-on);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card-sync-submit:disabled,
+.card-sync-back:disabled,
+.card-sync-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.card-sync-status,
+.card-sync-error,
+.card-sync-success,
+.card-sync-empty {
+  margin: 14px 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.card-sync-success {
+  color: var(--success);
+}
+
+@media (max-width: 520px) {
+  .card-sync-header {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .card-sync-content {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .card-sync-preview {
+    padding: 16px 14px;
+  }
+
+  .card-sync-preview-definitions {
+    grid-template-columns: 1fr;
+  }
+
+  .card-sync-preview-vocab > span {
+    font-size: 2.2rem;
+  }
+}

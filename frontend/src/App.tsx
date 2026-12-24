@@ -1,20 +1,26 @@
 import { useState, useEffect, useRef } from 'react'
-import { Moon, Sun } from 'lucide-react'
-import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary } from './db/dictionary'
+import { Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
+import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
 import { clearReviewQueue, loadReviewQueue, saveReviewQueue } from './db/reviewQueue'
+import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
+import { getAnkiOptions } from './api/anki'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { ImportView, type ImportedWord } from './components/ImportView'
 import { ReviewView } from './components/ReviewView'
 import { WordDetail } from './components/WordDetail'
 import { AnkiImportView } from './components/AnkiImportView'
+import { CardPreviewView } from './components/CardPreviewView'
+import { AnkiVocabularyBuilder } from './components/AnkiVocabularyBuilder'
+import { DictionaryImportView } from './components/DictionaryImportView'
 import { GlyphPreview } from './components/GlyphPreview'
 import './App.css'
 
-type View = 'lookup' | 'import' | 'anki-import' | 'review' | 'glyph-preview'
+type View = 'lookup' | 'import' | 'dictionary-import' | 'anki-import' | 'anki-vocabulary' | 'review' | 'card-preview' | 'glyph-preview'
 type Theme = 'light' | 'dark'
 
 const THEME_STORAGE_KEY = 'mnemo-theme'
+const DECK_STORAGE_KEY = 'mnemo-anki-output-deck'
 
 function getInitialTheme(): Theme {
   const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
@@ -28,6 +34,8 @@ let initPromise: Promise<void> | null = null;
 
 function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
+  const [view, setView] = useState<View>('lookup')
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -38,22 +46,45 @@ function App() {
 
   return (
     <>
-      <button
-        className="theme-toggle"
-        type="button"
-        aria-label={`Switch to ${nextTheme} theme`}
-        title={`Switch to ${nextTheme} theme`}
-        onClick={() => setTheme(nextTheme)}
-      >
-        {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-      </button>
-      <AppContent />
+      <div className="app-settings">
+        <button
+          className="app-settings-toggle"
+          type="button"
+          aria-label="Open settings"
+          aria-expanded={settingsOpen}
+          title="Settings"
+          onClick={() => setSettingsOpen(open => !open)}
+        >
+          <Settings size={18} aria-hidden="true" />
+        </button>
+        {settingsOpen && (
+          <div className="app-settings-popover">
+            <p>Settings</p>
+            <button type="button" onClick={() => setTheme(nextTheme)}>
+              {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+              <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+            </button>
+            <button type="button" onClick={() => {
+              setView('glyph-preview')
+              setSettingsOpen(false)
+            }}>
+              <Eye size={17} aria-hidden="true" />
+              <span>Preview Glyph cards</span>
+            </button>
+          </div>
+        )}
+      </div>
+      <AppContent view={view} setView={setView} />
     </>
   )
 }
 
-function AppContent() {
-  const [view, setView] = useState<View>('lookup')
+interface AppContentProps {
+  view: View
+  setView: (view: View) => void
+}
+
+function AppContent({ view, setView }: AppContentProps) {
   const [importedWords, setImportedWords] = useState<ImportedWord[]>([])
   const [reviewCurrentIndex, setReviewCurrentIndex] = useState(0)
   const [alreadyKnownImportCount, setAlreadyKnownImportCount] = useState(0)
@@ -65,7 +96,10 @@ function AppContent() {
   const [loadProgress, setLoadProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [entryCount, setEntryCount] = useState(0)
-  const [cardCount, setCardCount] = useState(0)
+  const [readyCardCount, setReadyCardCount] = useState(0)
+  const [syncingCards, setSyncingCards] = useState(false)
+  const [syncProgress, setSyncProgress] = useState<CardSyncProgress[]>([])
+  const [syncMessage, setSyncMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Initialize database on mount
@@ -87,13 +121,13 @@ function AppContent() {
       initPromise = (async () => {
         try {
           dbInstance = await openMnemoDB()
+          await backfillCardFrequencyRanks(dbInstance)
 
           const savedQueue = await loadReviewQueue(dbInstance)
           if (savedQueue && savedQueue.words.length > 0) {
             setImportedWords(savedQueue.words)
             setReviewCurrentIndex(savedQueue.currentIndex)
             setAlreadyKnownImportCount(savedQueue.alreadyKnownCount ?? 0)
-            setView('review')
           }
           
           const loaded = await isDictLoaded(dbInstance)
@@ -109,9 +143,8 @@ function AppContent() {
           setEntryCount(count)
           
           // Count cards
-          const cardTx = dbInstance.transaction('cards', 'readonly')
-          const cards = await cardTx.store.count()
-          setCardCount(cards)
+          const cards = await dbInstance.getAll('cards')
+          setReadyCardCount(cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) !== 'synced').length)
           
           setLoading(false)
           inputRef.current?.focus()
@@ -170,15 +203,10 @@ function AppContent() {
   }
 
   // Import view
-  if (view === 'import') {
+  if (view === 'import' && dbInstance) {
     return (
       <ImportView
-        onImportDictionary={async file => {
-          if (!dbInstance) throw new Error('Dictionary database is not available.')
-          const count = await importMoeDictionary(dbInstance, JSON.parse(await file.text()))
-          setEntryCount(await dbInstance.count('entries'))
-          return count
-        }}
+        db={dbInstance}
         onImportKnownWords={async (file) => {
           if (!dbInstance) return
 
@@ -194,6 +222,7 @@ function AppContent() {
           }
         }}
         onImportFromAnki={() => setView('anki-import')}
+        onBuildVocabularyFromAnki={() => setView('anki-vocabulary')}
         onImport={async (words) => {
           if (!dbInstance) return
 
@@ -212,6 +241,26 @@ function AppContent() {
           setView('review')
         }}
         onBack={() => setView('lookup')}
+      />
+    )
+  }
+
+  if (view === 'dictionary-import' && dbInstance) {
+    return (
+      <DictionaryImportView
+        onBack={() => setView('lookup')}
+        onImportDictionary={async file => {
+          if (!dbInstance) throw new Error('Dictionary database is not available.')
+          const count = await importMoeDictionary(dbInstance, JSON.parse(await file.text()))
+          setEntryCount(await dbInstance.count('entries'))
+          return count
+        }}
+        onImportWiktionaryDictionary={async file => {
+          if (!dbInstance) throw new Error('Dictionary database is not available.')
+          const count = await importWiktionaryDictionary(dbInstance, JSON.parse(await file.text()))
+          setEntryCount(await dbInstance.count('entries'))
+          return count
+        }}
       />
     )
   }
@@ -261,42 +310,118 @@ function AppContent() {
         db={dbInstance}
         alreadyKnownCount={alreadyKnownImportCount}
         initialIndex={reviewCurrentIndex}
-        onExit={() => setView(reviewReturnView)}
+        onExit={() => {
+          void refreshCardSummary()
+          setView(reviewReturnView)
+        }}
         onDone={() => {
           if (dbInstance) void clearReviewQueue(dbInstance)
           setImportedWords([])
           setReviewCurrentIndex(0)
+          void refreshCardSummary()
           setView(reviewReturnView)
         }}
       />
     )
   }
 
+  if (view === 'anki-vocabulary' && dbInstance) {
+    return <AnkiVocabularyBuilder db={dbInstance} onBack={() => setView('import')} />
+  }
+
+  if (view === 'card-preview' && dbInstance) {
+    return <CardPreviewView db={dbInstance} onBack={() => setView('lookup')} />
+  }
+
   if (view === 'glyph-preview') {
     return <GlyphPreview onBack={() => setView('lookup')} />
   }
 
-  const refreshCardCount = async () => {
+  async function refreshCardSummary() {
     if (!dbInstance) return
-    const tx = dbInstance.transaction('cards', 'readonly')
-    const count = await tx.store.count()
-    setCardCount(count)
+    const cards = await dbInstance.getAll('cards')
+    setReadyCardCount(cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) !== 'synced').length)
+  }
+
+  async function handleHomepageSync() {
+    if (!dbInstance || syncingCards || readyCardCount === 0) return
+    setSyncingCards(true)
+    setSyncMessage(null)
+    setSyncProgress([])
+    try {
+      const options = await getAnkiOptions()
+      const savedDeck = window.localStorage.getItem(DECK_STORAGE_KEY)
+      const deck = savedDeck && options.decks.includes(savedDeck)
+        ? savedDeck
+        : options.decks.includes('TEST')
+          ? 'TEST'
+          : options.decks[0]
+      if (!deck) throw new Error('No Anki decks are available.')
+      window.localStorage.setItem(DECK_STORAGE_KEY, deck)
+      const result = await syncReadyCardsToAnki(dbInstance, deck, progress => {
+        setSyncProgress(previous => {
+          const next = previous.filter(item => item.id !== progress.id)
+          return [...next, progress].sort((first, second) => first.index - second.index)
+        })
+      })
+      await refreshCardSummary()
+      if (result.attempted === 0) {
+        setSyncMessage({ kind: 'error', text: 'There are no unsynced local drafts. Open Card Preview or save a card first.' })
+      } else if (result.failed > 0) {
+        setSyncMessage({ kind: 'error', text: `${result.succeeded} synced to ${deck}; ${result.failed} failed. ${result.errors.join(' | ')}` })
+      } else {
+        setSyncMessage({ kind: 'success', text: `${result.succeeded} card${result.succeeded === 1 ? '' : 's'} synced to ${deck}.` })
+      }
+    } catch (syncError) {
+      setSyncMessage({ kind: 'error', text: syncError instanceof Error ? syncError.message : 'Could not sync cards to Anki.' })
+    } finally {
+      setSyncingCards(false)
+    }
   }
 
   // Lookup view (default)
   return (
-    <div className="app">
+    <div className={`app ${results.length > 0 ? 'has-results' : 'is-empty'}`}>
       <header>
         <h1>mnemo</h1>
-        <div className="counts">
-          <span className="entry-count">{entryCount.toLocaleString()} entries</span>
-          {cardCount > 0 && (
-            <span className="card-count">{cardCount} cards</span>
-          )}
-        </div>
-        <button className="glyph-preview-link" onClick={() => setView('glyph-preview')}>
-          Preview Glyph card
-        </button>
+        {readyCardCount > 0 && (
+          <div className="card-sync-status-link">
+            <button type="button" className="card-sync-preview-link" onClick={() => setView('card-preview')}>
+              {readyCardCount} card{readyCardCount === 1 ? '' : 's'} ready to sync
+            </button>
+            <button type="button" className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
+              <RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {syncProgress.find(item => item.state === 'syncing') && (
+          <div className="home-sync-progress-current" role="status" aria-live="polite">
+            {(() => {
+              const current = syncProgress.find(item => item.state === 'syncing')
+              return current ? (
+                <>
+                  <span lang="zh-Hant">{current.word}</span>
+                  <span>Syncing {current.index}/{current.total}…</span>
+                </>
+              ) : null
+            })()}
+          </div>
+        )}
+        {syncProgress.some(item => item.state !== 'syncing') && (
+          <details className="home-sync-history">
+            <summary>Sync history ({syncProgress.filter(item => item.state !== 'syncing').length})</summary>
+            <div>
+              {syncProgress.filter(item => item.state !== 'syncing').map(item => (
+                <div className={`home-sync-progress-item is-${item.state}`} key={item.id}>
+                  <span lang="zh-Hant">{item.word}</span>
+                  <span>{item.state}</span>
+                  {item.message && <small>{item.message}</small>}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        {syncMessage && <p className={`home-sync-message is-${syncMessage.kind}`} role={syncMessage.kind === 'error' ? 'alert' : 'status'}>{syncMessage.text}</p>}
       </header>
       
       <div className="search-container">
@@ -312,7 +437,25 @@ function AppContent() {
           autoCapitalize="off"
           spellCheck={false}
         />
+        <p className="entry-count">{entryCount.toLocaleString()} dictionary entries</p>
       </div>
+
+      <nav className="home-path-actions" aria-label="Mnemo workflows">
+        <button type="button" onClick={() => setView('import')}>
+          <Upload size={17} aria-hidden="true" />
+          Vocabulary
+        </button>
+        <button type="button" onClick={() => setView('dictionary-import')}>
+          <Database size={17} aria-hidden="true" />
+          Import dictionaries
+        </button>
+        {importedWords.length > 0 && (
+          <button type="button" onClick={() => setView('review')}>
+            <ListChecks size={17} aria-hidden="true" />
+            Resume review queue ({importedWords.length})
+          </button>
+        )}
+      </nav>
 
       <div className="results">
         {results.length === 0 && query && (
@@ -320,10 +463,19 @@ function AppContent() {
         )}
         
         {results.map((entry, i) => (
-          <div 
-            key={`${entry.t}-${entry.p}-${i}`} 
+          <article
+            key={`${entry.t}-${entry.p}-${i}`}
             className="result-card clickable"
+            role="button"
+            tabIndex={0}
+            aria-label={`Open details for ${entry.t}: ${entry.d[0] ?? ''}`}
             onClick={() => setSelectedEntry(entry)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                setSelectedEntry(entry)
+              }
+            }}
           >
             <div className="characters">
               <span className="traditional">{entry.t}</span>
@@ -337,7 +489,7 @@ function AppContent() {
                 <li key={j} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{def}</li>
               ))}
             </ul>
-          </div>
+          </article>
         ))}
       </div>
 
@@ -347,13 +499,9 @@ function AppContent() {
           entry={selectedEntry}
           db={dbInstance}
           onClose={() => setSelectedEntry(null)}
-          onCardAdded={refreshCardCount}
+          onCardAdded={refreshCardSummary}
         />
       )}
-
-      <button className="import-fab" onClick={() => setView('import')}>
-        + Import
-      </button>
     </div>
   )
 }

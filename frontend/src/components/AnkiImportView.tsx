@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { getAnkiFieldExample, getAnkiModelsForDeck, getAnkiOptions, previewAnkiImport, type AnkiImportMode, type AnkiModel, type AnkiPreview } from '../api/anki'
 import { isDictionaryWord } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
@@ -134,7 +135,9 @@ export function AnkiImportView({ db, onBack, onLearnedWords, onSuspendedWords }:
   return (
     <div className="anki-import-view">
       <header>
-        <button className="back-btn" onClick={onBack}>← Back</button>
+        <button className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
+          <ArrowLeft size={18} aria-hidden="true" />
+        </button>
         <h1>Import from Anki</h1>
       </header>
 

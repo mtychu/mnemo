@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { Check, ChevronRight, List, Search as SearchIcon, Undo2, X } from 'lucide-react'
+import { Check, ChevronRight, List, Plus, Search as SearchIcon, Undo2, Volume2, X } from 'lucide-react'
 import { lookupWithVariants, search } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
@@ -9,10 +9,10 @@ import { getEnrichment, type ContentLanguage, type EnrichmentTask, type ExampleR
 import { getChinesePronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
 import { getChineseFrequencyRank } from '../api/frequency'
 import { useSpeech } from '../api/useSpeech'
-import { createCardFromEntry, saveCardWithUndo, syncCardToAnki } from '../db/cards'
-import { markKnownForReview, restoreReviewChange, type ReviewChange } from '../db/reviewUndo'
+import { createCardFromEntry, getCardByWord, saveCardWithUndo } from '../db/cards'
+import { markKnownForReview, markSelectedExampleWordsKnown, restoreReviewChange, type ReviewChange } from '../db/reviewUndo'
 import { saveReviewQueue } from '../db/reviewQueue'
-import { defaultExample, groupMeanings, type SenseChoice } from './reviewLogic'
+import { createSenseChoices, defaultExample, groupMeanings, type SenseChoice } from './reviewLogic'
 import './ReviewView.css'
 
 interface ReviewViewProps {
@@ -40,6 +40,8 @@ interface ReviewSnapshot {
   knownCount: number
   lookupCount: number
   generatedExamples: ExampleResponse[]
+  customExampleText: string
+  customExampleReading: { pinyin: string; zhuyin: string }
   translations: Record<string, string>
   translationErrors: Record<string, string>
   preferredExample: number | null
@@ -53,7 +55,7 @@ interface ReviewSnapshot {
 
 interface ReviewUndoStep {
   snapshot: ReviewSnapshot
-  change?: ReviewChange
+  changes?: ReviewChange[]
 }
 
 type MobilePanel = 'queue' | 'dictionary' | null
@@ -143,7 +145,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
                 aria-label={queued ? `${entry.t} is already in the review queue` : `Add ${entry.t} to review queue`}
                 title={queued ? 'Already in queue' : 'Add to queue'}
               >
-                {queued ? <Check size={16} aria-hidden="true" /> : '+'}
+                {queued ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
               </button>
             </div>
             <PronunciationDetails text={entry.t} dictionaryReading={entry.p} />
@@ -169,7 +171,7 @@ function handleCardClick(event: MouseEvent<HTMLElement>, select: () => void) {
   select()
 }
 
-function PronunciationDetails({ text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadings, children }: {
+export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadings, children }: {
   text: string
   dictionaryReading?: string
   dictionaryDb?: IDBPDatabase<any>
@@ -257,6 +259,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   const [knownCount, setKnownCount] = useState(0)
   const [lookupCount, setLookupCount] = useState(0)
   const [generatedExamples, setGeneratedExamples] = useState<ExampleResponse[]>([])
+  const [customExampleText, setCustomExampleText] = useState('')
+  const [customExampleReading, setCustomExampleReading] = useState<{ pinyin: string; zhuyin: string }>({ pinyin: '', zhuyin: '' })
   const [translations, setTranslations] = useState<Record<string, string>>({})
   const [translationLoading, setTranslationLoading] = useState<Record<string, boolean>>({})
   const [translationErrors, setTranslationErrors] = useState<Record<string, string>>({})
@@ -289,11 +293,30 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     ? selectedSenses.map(choice => choice.entry as DictEntry)
     : results
   const exampleReadings = readingEntries.every(entry => entry.p?.trim()) ? readingEntries.map(entry => entry.p) : []
+  const customExample: ExampleResponse | null = customExampleText.trim()
+    ? { sentence: customExampleText.trim(), translation: translations[customExampleText.trim()] ?? '', ...customExampleReading, source: 'user' }
+    : null
+  const allExamples = customExample ? [customExample, ...generatedExamples] : generatedExamples
 
   useEffect(() => {
     if (reviewWords.length === 0) return
     void saveReviewQueue(db, { words: reviewWords, currentIndex, alreadyKnownCount })
   }, [db, reviewWords, currentIndex, alreadyKnownCount])
+
+  useEffect(() => {
+    let active = true
+    void getCardByWord(db, currentWord.word).then(card => {
+      if (!active) return
+      const savedExamples = card?.examples ?? []
+      const savedCustom = savedExamples.find(example => example.source === 'user')
+      setGeneratedExamples(savedExamples.filter(example => example.source !== 'user'))
+      if (savedCustom) {
+        setCustomExampleText(savedCustom.sentence)
+        setCustomExampleReading({ pinyin: savedCustom.pinyin ?? '', zhuyin: savedCustom.zhuyin ?? '' })
+      }
+    })
+    return () => { active = false }
+  }, [db, currentWord.word])
 
   const resetWord = () => {
     setState('prompt')
@@ -305,6 +328,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     setDictionaryMiss(null)
     setSelectedSenseKeys([])
     setGeneratedExamples([])
+    setCustomExampleText('')
+    setCustomExampleReading({ pinyin: '', zhuyin: '' })
     setTranslations({})
     setTranslationLoading({})
     setTranslationErrors({})
@@ -331,6 +356,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     knownCount,
     lookupCount,
     generatedExamples,
+    customExampleText,
+    customExampleReading,
     translations,
     translationErrors,
     preferredExample,
@@ -342,8 +369,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     error,
   })
 
-  const rememberAction = (snapshot: ReviewSnapshot, change?: ReviewChange) => {
-    history.current.push({ snapshot, change })
+  const rememberAction = (snapshot: ReviewSnapshot, change?: ReviewChange | ReviewChange[]) => {
+    history.current.push({ snapshot, changes: change ? (Array.isArray(change) ? change : [change]) : undefined })
     setCanUndo(true)
   }
 
@@ -352,7 +379,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     if (!step || undoing || saving || loadingTask || englishLoading || Object.values(translationLoading).some(Boolean)) return
     setUndoing(true)
     try {
-      if (step.change) await restoreReviewChange(db, step.change)
+      if (step.changes) {
+        for (const change of [...step.changes].reverse()) await restoreReviewChange(db, change)
+      }
       requestId.current += 1
       history.current.pop()
       setCanUndo(history.current.length > 0)
@@ -369,6 +398,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       setKnownCount(previous.knownCount)
       setLookupCount(previous.lookupCount)
       setGeneratedExamples(previous.generatedExamples)
+      setCustomExampleText(previous.customExampleText)
+      setCustomExampleReading(previous.customExampleReading)
       setTranslations(previous.translations)
       setTranslationLoading({})
       setTranslationErrors(previous.translationErrors)
@@ -428,7 +459,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     }
   }
 
-  const loadExamples = async (definition: string, activeRequest: number) => {
+  const loadExamples = async (
+    definition: string,
+    activeRequest: number,
+    difficulty: 'beginner' | 'intermediate' = 'intermediate',
+  ) => {
     setLoadingExamples(true)
     setExampleError(null)
     try {
@@ -440,11 +475,14 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         language: 'zh',
         exampleCount: 2,
         includeTranslation: false,
+        difficulty,
+        avoidExamples: generatedExamples.map(example => example.sentence),
       })
       if (activeRequest !== requestId.current) return
       if (result.examples?.length !== 2) throw new Error('Expected two example sentences.')
-      setGeneratedExamples(result.examples)
-      setPreferredExample(defaultExample(result.examples))
+      const examples = result.examples.map(example => ({ ...example, source: 'generated' as const }))
+      setGeneratedExamples(examples)
+      setPreferredExample(customExample || customExampleText.trim() ? 0 : defaultExample(examples))
     } catch (requestError) {
       if (activeRequest === requestId.current) {
         setExampleError(requestError instanceof Error ? requestError.message : 'Could not generate examples.')
@@ -465,11 +503,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     try {
       const exact = await lookupWithVariants(db, currentWord.word)
       if (activeRequest !== requestId.current) return
-      let choices = exact.flatMap((entry, entryIndex) => entry.d.map((definition, definitionIndex) => ({
-        key: `${entry.t}|${entry.s}|${entryIndex}|${definitionIndex}`,
-        entry: entry as DictEntry | null,
-        definition,
-      })))
+      let choices = createSenseChoices(exact)
       setDictionaryMiss(choices.length === 0)
       choices.sort((first, second) => Number(second.entry?.definitionLanguage === 'zh') - Number(first.entry?.definitionLanguage === 'zh'))
       setResults(exact)
@@ -502,7 +536,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       setSelectedSenseKeys(visibleChoices.length ? [visibleChoices[0].key] : [])
       const definition = choices.map(choice => choice.definition).join('; ').slice(0, 500)
       setExampleDefinition(definition)
-      if (choices.length) void loadExamples(definition, activeRequest)
+      if (choices.length && allExamples.length === 0) void loadExamples(definition, activeRequest)
     } catch (requestError) {
       if (activeRequest === requestId.current) {
         setError(requestError instanceof Error ? requestError.message : 'Dictionary lookup failed.')
@@ -562,6 +596,21 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     }
   }
 
+  useEffect(() => {
+    const sentence = customExampleText.trim()
+    if (!sentence) {
+      setCustomExampleReading({ pinyin: '', zhuyin: '' })
+      return
+    }
+    let active = true
+    void getSentencePronunciations(sentence, currentWord.word, exampleReadings).then(([reading]) => {
+      if (active && reading) setCustomExampleReading(reading)
+    }).catch(() => {
+      if (active) setCustomExampleReading({ pinyin: '', zhuyin: '' })
+    })
+    return () => { active = false }
+  }, [customExampleText, currentWord.word, currentWord.context])
+
   const handleTranslation = async (sentence: string) => {
     if (translations[sentence] || translationLoading[sentence]) return
     const activeRequest = requestId.current
@@ -590,7 +639,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   }
 
   const handleAddCard = async () => {
-    if (saving || undoing || !selectedSenses.length || preferredExample === null || generatedExamples.length !== 2) return
+    if (saving || undoing || !selectedSenses.length || preferredExample === null || !allExamples.length) return
     const snapshot = captureSnapshot()
     const entry = selectedSenses.find(choice => choice.entry)?.entry ?? {
       t: currentWord.word,
@@ -610,7 +659,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         applicableReadings.length === 1
           ? Promise.resolve(applicableReadings[0])
           : getChinesePronunciation(entry.t, entry.p || undefined),
-        Promise.all(generatedExamples.map(async example => ({
+        Promise.all(allExamples.map(async example => ({
           ...example,
           translation: translations[example.sentence] ?? example.translation,
           ...(await getSentencePronunciations(example.sentence, currentWord.word, exampleReadings))[0],
@@ -642,19 +691,14 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       })
       card.targetDefinitions = targetDefinitions
       card.sourceDefinitions = sourceDefinitions
+      card.partOfSpeech = selectedSenses.find(choice => choice.partOfSpeech)?.partOfSpeech
       card.frequencyRank = frequencyRank
-      const change = await saveCardWithUndo(db, card)
-      try {
-        await syncCardToAnki(db, change.id, 'TEST')
-        history.current = []
-        setCanUndo(false)
-        goNext()
-      } catch (syncError) {
-        rememberAction(snapshot, change)
-        throw syncError
-      }
+      const cardChange = await saveCardWithUndo(db, card)
+      const exampleWordChange = await markSelectedExampleWordsKnown(db, examples[preferredExample].sentence, currentWord.word)
+      rememberAction(snapshot, [cardChange, exampleWordChange])
+      goNext()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not create the Anki card. The local draft is saved for retry.')
+      setError(requestError instanceof Error ? requestError.message : 'Could not save the card draft.')
     } finally {
       setSaving(false)
     }
@@ -694,7 +738,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           if (state === 'prompt') void handleLookup()
           break
         case 'enter':
-          if (state === 'lookup' && selectedSenses.length > 0 && preferredExample !== null && generatedExamples.length === 2) {
+          if (state === 'lookup' && selectedSenses.length > 0 && preferredExample !== null && allExamples.length > 0) {
             event.preventDefault()
             void handleAddCard()
           }
@@ -757,6 +801,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             </span>
           )}
           <span lang={choice.entry?.definitionLanguage === 'zh' || choice.key.startsWith('ai:zh:') ? 'zh-Hant' : undefined}>{choice.definition}</span>
+          {choice.partOfSpeech && <span className="sense-pos">{choice.partOfSpeech}</span>}
           {choice.entry?.source && <span className="sense-source">{choice.entry.source}</span>}
           {!choice.entry && <span className="sense-source">AI definition</span>}
         </div>
@@ -879,7 +924,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               aria-label={loadingText === currentWord.word ? 'Loading audio' : `Listen to ${currentWord.word}`}
               title={loadingText === currentWord.word ? 'Loading audio' : 'Listen'}
             >
-              {loadingText === currentWord.word ? '…' : '🔊'}
+              {loadingText === currentWord.word ? '…' : <Volume2 size={20} aria-hidden="true" />}
             </button>
           </div>
           <div className="review-word-pronunciation">
@@ -950,40 +995,63 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
 
               {usageSection}
               <section className="review-section generated-content">
-                <div className="section-heading"><h2>Examples</h2></div>
-                {loadingExamples && <p role="status">Generating two examples…</p>}
+                <div className="section-heading">
+                  <h2>Examples</h2>
+                  {generatedExamples.length > 0 && (
+                    <button
+                      type="button"
+                      className="definition-ai-btn"
+                      disabled={loadingExamples || saving || undoing}
+                      onClick={() => void loadExamples(exampleDefinition, requestId.current, 'beginner')}
+                    >
+                      Generate simpler examples
+                    </button>
+                  )}
+                </div>
+                {loadingExamples && <p role="status">Generating simpler examples…</p>}
                 {exampleError && (
                   <div className="empty-definitions">
                     <p role="alert">{exampleError}</p>
                     <button className="secondary-btn" onClick={() => void loadExamples(exampleDefinition, requestId.current)}>Retry examples</button>
                   </div>
                 )}
-                {generatedExamples.map((example, index) => (
+                {[customExample ?? { sentence: '', translation: '', source: 'user' as const }, ...generatedExamples].map((example, index) => (
                   <article
-                    className="generated-example"
+                    className={`generated-example${example.source === 'user' ? ' custom-example-card' : ''}`}
                     data-selected={preferredExample === index}
-                    key={`${example.sentence}-${index}`}
+                    key={`${example.source ?? 'generated'}:${index}`}
                     onClick={event => handleCardClick(event, () => { if (!saving && !undoing) setPreferredExample(index) })}
                   >
                     <div className="example-text-row">
-                      <p className="example-text" lang="zh-Hant">{example.sentence}</p>
+                      {example.source === 'user' ? (
+                        <input
+                          className="example-text"
+                          value={customExampleText}
+                          onChange={event => {
+                            setCustomExampleText(event.target.value)
+                            setPreferredExample(0)
+                          }}
+                          placeholder="Your example here"
+                          aria-label="Your example here"
+                        />
+                      ) : <p className="example-text" lang="zh-Hant">{example.sentence}</p>}
                       <button
                         className="example-choice"
                         type="button"
-                        disabled={saving || undoing}
-                        aria-pressed={preferredExample === index}
+                        disabled={!example.sentence || saving || undoing}
+                        aria-pressed={Boolean(example.sentence && preferredExample === index)}
                         aria-label={`Select example ${index + 1}: ${example.sentence}`}
                         title={preferredExample === index ? 'Preferred example' : 'Select example'}
                         onClick={() => setPreferredExample(index)}
                       >
-                        {preferredExample === index && <Check size={18} aria-hidden="true" />}
+                        {example.sentence && preferredExample === index && <Check size={18} aria-hidden="true" />}
                       </button>
                       <button
                         className="tts-btn"
                         onClick={() => void play(example.sentence, 'zh')}
-                        disabled={loadingText !== null}
+                        disabled={!example.sentence || loadingText !== null}
                         aria-label={`Listen to example ${index + 1}`}
-                      >{loadingText === example.sentence ? '…' : '🔊'}</button>
+                      >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</button>
                     </div>
                     <PronunciationDetails text={example.sentence} sentenceWord={currentWord.word} sentenceReadings={exampleReadings}>
                       <details className="reveal-details translation-reveal" onToggle={event => {
@@ -1009,8 +1077,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               </section>
               <div className="generation-actions card-actions">
                 <button className="secondary-btn" onClick={handleSkip} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip this word</button>
-                <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || generatedExamples.length !== 2 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
-                  {saving ? 'Creating in Anki…' : 'Create in Anki & next'}
+                <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || allExamples.length === 0 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
+                  {saving ? 'Saving…' : 'Save card & next'}
                 </button>
               </div>
             </div>
