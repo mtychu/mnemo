@@ -310,13 +310,16 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       const savedExamples = card?.examples ?? []
       const savedCustom = savedExamples.find(example => example.source === 'user')
       setGeneratedExamples(savedExamples.filter(example => example.source !== 'user'))
-      if (savedCustom) {
-        setCustomExampleText(savedCustom.sentence)
-        setCustomExampleReading({ pinyin: savedCustom.pinyin ?? '', zhuyin: savedCustom.zhuyin ?? '' })
-      }
+      const initialCustom = savedCustom?.sentence ?? currentWord.exampleSentence ?? ''
+      setCustomExampleText(initialCustom)
+      setCustomExampleReading({
+        pinyin: savedCustom?.pinyin ?? '',
+        zhuyin: savedCustom?.zhuyin ?? '',
+      })
+      if (initialCustom) setPreferredExample(0)
     })
     return () => { active = false }
-  }, [db, currentWord.word])
+  }, [db, currentWord.word, currentWord.exampleSentence])
 
   const resetWord = () => {
     setState('prompt')

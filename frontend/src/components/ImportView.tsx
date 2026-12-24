@@ -9,6 +9,7 @@ import './ImportView.css'
 interface ImportedWord {
   word: string
   context: string
+  exampleSentence?: string
   known?: boolean
   forceReview?: boolean
 }
@@ -37,6 +38,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
   const [knownQuery, setKnownQuery] = useState('')
   const [knownPage, setKnownPage] = useState(1)
   const [pastedText, setPastedText] = useState('')
+  const [pasteContext, setPasteContext] = useState(() => window.localStorage.getItem('mnemo-text-import-context') ?? '')
   const [analysis, setAnalysis] = useState<TextAnalysisResult | null>(null)
   const [selectedTextWords, setSelectedTextWords] = useState<Set<string>>(new Set())
   const [analyzing, setAnalyzing] = useState(false)
@@ -180,6 +182,17 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             <h2 id="text-analyzer-title">Find new words in text</h2>
             <span>Lyrics, articles, subtitles, messages</span>
           </div>
+          <label className="text-analyzer-context">
+            <span>Context</span>
+            <input
+              value={pasteContext}
+              onChange={event => {
+                setPasteContext(event.target.value)
+                window.localStorage.setItem('mnemo-text-import-context', event.target.value)
+              }}
+              placeholder="Lyrics from 童話"
+            />
+          </label>
           <textarea
             value={pastedText}
             onChange={event => setPastedText(event.target.value)}
@@ -239,7 +252,13 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                   type="button"
                   className="import-btn review-text-btn"
                   disabled={selectedTextWords.size === 0}
-                  onClick={() => onImport(analysis.words.filter(item => selectedTextWords.has(item.word)))}
+                  onClick={() => onImport(analysis.words.filter(item => selectedTextWords.has(item.word)).map(item => ({
+                    word: item.word,
+                    context: pasteContext.trim(),
+                    exampleSentence: item.exampleSentence,
+                    known: item.known,
+                    forceReview: item.forceReview,
+                  })))}
                 >
                   Review {selectedTextWords.size} selected
                 </button>

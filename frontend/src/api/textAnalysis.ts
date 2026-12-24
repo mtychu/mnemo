@@ -5,6 +5,7 @@ import { isDictionaryWord } from '../db/dictionary'
 export interface AnalyzedTextWord {
   word: string
   context: string
+  exampleSentence: string
   occurrences: number
   known: boolean
   forceReview?: boolean
@@ -29,7 +30,7 @@ export async function analyzePastedText(
   text: string,
   includeKnown = false,
 ): Promise<TextAnalysisResult> {
-  const candidates = new Map<string, { context: string; occurrences: number }>()
+  const candidates = new Map<string, { context: string; exampleSentence: string; occurrences: number }>()
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 
   for (const line of lines) {
@@ -38,7 +39,7 @@ export async function analyzePastedText(
       if (existing) {
         existing.occurrences += 1
       } else {
-        candidates.set(word, { context: contextFor(line, word), occurrences: 1 })
+        candidates.set(word, { context: contextFor(line, word), exampleSentence: line, occurrences: 1 })
       }
     }
   }

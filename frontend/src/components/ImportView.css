@@ -90,6 +90,30 @@
   font-size: 0.75rem;
 }
 
+.text-analyzer-context {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.text-analyzer-context span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.text-analyzer-context input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
 .text-analyzer textarea {
   box-sizing: border-box;
   width: 100%;
