@@ -17,6 +17,8 @@ data/*.gz
 data/*.zip
 data/*.u8
 data/moe-dictionary.json
+data/wiktionary-chinese.json
+data/wiktionary-chinese.json.tmp
 
 # SQLite databases
 *.db
