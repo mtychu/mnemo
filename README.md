@@ -6,8 +6,9 @@ and preparing it for Anki.
 
 Today, mnemo is a browser-based tool for preparing Chinese vocabulary from
 single lookups, CSV files, and Anki. It looks words up in CC-CEDICT, supports
-reviewing unfamiliar vocabulary, and creates `glyph-zh` notes through
-AnkiConnect. Japanese vocabulary and grammar are longer-term directions.
+reviewing unfamiliar vocabulary, and keeps editable local drafts separate from
+Anki synchronization. Japanese vocabulary and grammar are longer-term
+directions.
 
 ## Current Workflow
 
@@ -21,11 +22,18 @@ AnkiConnect. Japanese vocabulary and grammar are longer-term directions.
 6. Look up the word and select all matching meanings. Chinese definitions are
   shown first when available; expand `EN` for English definitions when needed.
   English-only dictionary results are shown directly. The first example is
-  selected by default, and usage notes remain optional. **Create in Anki & next**
-  saves a local copy and creates or reuses the matching `glyph-zh` note in the
-  `TEST` deck. A failed sync leaves the local draft available for retry.
+  selected by default, and usage notes remain optional. **Save card & next**
+  stores a ready local draft and continues the review without requiring Anki.
+  It also adds dictionary-valid vocabulary from the selected example sentence
+  to `knownWords`, excluding the target word and common function words.
 
-Single dictionary lookups use the same creation path from their detail view.
+Single dictionary lookups use the same local-draft creation path from their
+detail view. The home page keeps three independent entry points: **Import
+words**, **Resume review queue**, and the **N cards ready to sync** preview.
+The preview lets you inspect every pending draft and choose the destination
+deck. The adjacent sync icon immediately sends all ready drafts to that deck;
+it does not open another screen. Sync creates or updates `glyph-zh` notes,
+stores their note/card IDs, and leaves failed cards available for retry.
 
 The undo button reverses review actions within the current session, including
 known-word changes and saved drafts. Cached audio and generated content remain
@@ -34,11 +42,29 @@ available; undo history is cleared when leaving the review.
 The review queue, including words added from the dictionary side panel, is saved
 in IndexedDB. Refreshing the page resumes the queue at its previous position.
 Using **Exit** preserves the queue; completing the queue and returning clears it
-so a later import can start fresh.
+so a later import can start fresh. Refreshing or reopening the app leaves the
+queue available through **Resume review queue** on the home page instead of
+opening review automatically.
 
-### Anki import
+### Anki vocabulary builder
 
-The Anki page supports one deck and note type at a time:
+The home page now separates **Import words** from **Import dictionaries**.
+
+Under **Import words**, **Build known vocabulary from Anki** runs in two phases:
+
+1. Choose all or selected decks, a card state, a note type, one card type, the
+  vocabulary field, and one or more sentence fields.
+2. Preview separate lists for vocabulary-field words and dictionary-validated
+  sentence words, select the desired entries, then add them to `knownWords`.
+
+For Chinese, the default scope selects all decks and prefers the
+`Chinese Sentence` note type, `Word` field, and all three `Example Sentence`
+fields. Sentence-derived words are only included when they exist in the local
+Chinese dictionary.
+
+### Anki review import
+
+The separate suspended-card Anki page supports one deck and note type at a time:
 
 - **Learned cards**: query `is:review -is:suspended`; import the configured
   vocabulary field plus validated words from the example field into the known
@@ -80,6 +106,26 @@ python3 -m unittest discover -s tests
 
 The first browser visit loads `frontend/public/cedict.json` into IndexedDB.
 The dictionary is cached locally after that.
+
+Optional Wiktionary POS and sense metadata can be prepared from Kaikki's
+Chinese JSONL stream, reduced to CC-CEDICT-overlapping words by default, and
+imported from the Import page:
+
+```bash
+python3 scripts/download_wiktionary_chinese.py
+```
+
+This writes the Git-ignored `data/wiktionary-chinese.json`. Select **Import
+Wiktionary senses** in mnemo to add it. CC-CEDICT remains the primary meaning
+source. A confidently matching Wiktionary sense contributes its POS metadata to
+the CC-CEDICT row; users select the meaning once. Unmatched Wiktionary senses are
+hidden when CC-CEDICT covers the word, and appear as choices only when the
+primary dictionaries contain no entry. Ambiguous matches stay untagged and use
+the existing AI POS fallback.
+
+The Wiktionary-derived index is based on English Wiktionary contributors, via
+Kaikki/Wiktextract, and is licensed CC BY-SA 3.0. Keep this attribution with any
+redistributed generated index.
 
 Chinese `glyph-zh` notes use the 2026 Shiberu Traditional Chinese (Taiwan) Word
 Frequency List for the `index` field. Words outside the top 60,000 receive
@@ -213,7 +259,10 @@ The Vite origin must be allowed. For the usual port:
 ```json
 "webCorsOriginList": [
   "http://localhost",
-  "http://localhost:5173"
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174"
 ]
 ```
 
@@ -229,7 +278,7 @@ The frontend stores the following data in browser IndexedDB:
 
 - `entries`: CC-CEDICT dictionary rows
 - `knownWords`: vocabulary considered known by the current workflow
-- `cards`: local mnemo card drafts plus Anki note/card IDs and sync timestamps
+- `cards`: local mnemo drafts, sync state/errors, and Anki note/card IDs and timestamps
 - `meta`: dictionary loading metadata
 
 IndexedDB is local to a browser profile and origin. It does not automatically
@@ -304,15 +353,18 @@ mnemo/
 
 ## Important Current Limitations
 
-- **Create in Anki** saves a local draft and creates or reuses a `glyph-zh`
-  note in the `TEST` deck.
-- Saving a local card draft does not mark the word known. Synchronizing known
-  status from learned Anki cards is a future step.
+- Review and single lookup save local drafts without contacting Anki.
+- The card count opens a preview of all ready drafts and lets you choose the
+  destination deck. The adjacent homepage icon syncs all ready `glyph-zh`
+  drafts immediately through a running AnkiConnect.
+- Failed syncs retain their local draft and error message for retry.
+- Saving or syncing a card draft does not mark the word known. Synchronizing
+  known status from learned Anki cards is a future step.
 - Example-derived Anki words have no individual Anki card IDs. They are known
   through provenance from a learned example, not through card synchronization.
-- Adding a local card stores a draft in IndexedDB; it does not yet create a
-  `glyph-zh` note in Anki. Generated examples and usage notes are retained in
-  the local draft.
+- A synced card is tied to its selected destination deck. Choosing another deck
+  later creates or reuses a note in that deck and replaces the stored sync
+  destination; it does not move the old note automatically.
 - IndexedDB is a local cache, not a shared account database.
 
 ## License

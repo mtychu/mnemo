@@ -25,11 +25,11 @@
 - [ ] AnkiConnect integration
   - [x] Create language-specific `glyph-ja` and `glyph-zh` note types
   - [ ] Preview and refine the Glyph card design
-  - [x] Push Chinese local cards to `glyph-zh` in the `TEST` deck
-  - [ ] Add configurable deck/note-type output for additional languages
+  - [x] Sync selected Chinese local cards to `glyph-zh` in a chosen deck
+  - [x] Track pushed Anki note/card IDs and retry failed syncs
+  - [ ] Add configurable note types and output adapters for additional languages
   - [ ] Migrate existing cards to the appropriate Glyph card types
   - [ ] Sync Anki learning state before marking words as known
-    - [ ] Track pushed Anki note/card IDs for local cards
     - [ ] Add words to `knownWords` only after Anki marks them learned
     - [ ] Revisit or downgrade words that become suspended
 - [ ] TTS audio generation (word + sentences)
