@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, RefreshCw, Volume2 } from 'lucide-react'
-import { FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
+import { Button, FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import { getAnkiOptions } from '../api/anki'
 import { completeCardForSync, getAllCards, syncCardToAnki, type Card, type CardSyncProgress, type CardSyncState } from '../db/cards'
@@ -184,6 +184,12 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
   }, [db])
 
   const pendingCards = cards.filter(card => syncState(card) !== 'synced' && card.id !== undefined)
+  const [visibleState, setVisibleState] = useState<'pending' | 'all' | 'synced'>('pending')
+  const visibleCards = visibleState === 'pending'
+    ? pendingCards
+    : visibleState === 'synced'
+      ? cards.filter(card => syncState(card) === 'synced')
+      : cards
 
   const handleRefresh = async () => {
     setLoading(true)
@@ -226,7 +232,7 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
         </IconButton>
         <div>
           <h1>Card preview</h1>
-          <p>Inspect every ready draft before using the homepage sync action.</p>
+          <p>Inspect pending and synced local cards before or after synchronization.</p>
         </div>
         <IconButton className="card-sync-refresh" onClick={() => void handleRefresh()} disabled={loading} aria-label="Refresh cards and decks" title="Refresh">
           <RefreshCw size={18} aria-hidden="true" />
@@ -234,7 +240,7 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
       </header>
 
       <section className="card-sync-content">
-        {loading && <p className="card-sync-status">Loading drafts and Anki decks…</p>}
+        {loading && <p className="card-sync-status">Loading saved cards and Anki decks…</p>}
         {error && <p className="card-sync-error" role="alert">{error}</p>}
 
         {!loading && (
@@ -257,8 +263,13 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
 
             <div className="card-sync-list-heading">
               <div>
-                <strong>{pendingCards.length} card{pendingCards.length === 1 ? '' : 's'} ready to sync</strong>
-                <span>{cards.length - pendingCards.length} synced · {cards.length} saved drafts</span>
+                <strong>{pendingCards.length} card{pendingCards.length === 1 ? '' : 's'} waiting to sync</strong>
+                <span>{cards.length - pendingCards.length} synced · {cards.length} saved cards</span>
+              </div>
+              <div className="card-sync-view-toggle" role="group" aria-label="Card visibility">
+                <Button size="small" variant={visibleState === 'pending' ? 'contained' : 'text'} onClick={() => setVisibleState('pending')}>Pending</Button>
+                <Button size="small" variant={visibleState === 'synced' ? 'contained' : 'text'} onClick={() => setVisibleState('synced')}>Synced</Button>
+                <Button size="small" variant={visibleState === 'all' ? 'contained' : 'text'} onClick={() => setVisibleState('all')}>All</Button>
               </div>
             </div>
 
@@ -281,13 +292,13 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
             )}
 
             <div className="card-sync-list">
-              {pendingCards.map(card => {
+              {visibleCards.map(card => {
                 const id = card.id as number
                 const state = syncState(card)
                 return (
                   <article className="card-sync-item" data-state={state} key={id}>
                     <div className="card-sync-item-toolbar">
-                      <span className="card-sync-preview-label">{completingIds.has(id) ? 'Completing definitions & examples…' : 'Preview'}</span>
+                      <span className="card-sync-preview-label">{completingIds.has(id) ? 'Completing definitions & examples…' : 'Saved card'}</span>
                       <div className="card-sync-state">
                         {state !== 'failed' && <span>{completingIds.has(id) ? 'working' : state}</span>}
                         {card.anki && <small>Previously: {card.anki.deck}</small>}
@@ -321,11 +332,13 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
                   </article>
                 )
               })}
-              {pendingCards.length === 0 && (
+              {visibleCards.length === 0 && (
                 <p className="card-sync-empty">
                   {cards.length === 0
-                    ? 'No card drafts yet. Save a reviewed word or single lookup, then return here.'
-                    : 'All saved cards are synced. New drafts will appear here for preview.'}
+                    ? 'No saved cards yet. Save a reviewed word or single lookup, then return here.'
+                    : visibleState === 'pending'
+                      ? 'No cards are waiting to sync. Select Synced or All to inspect saved cards.'
+                      : 'No cards match this view.'}
                 </p>
               )}
             </div>

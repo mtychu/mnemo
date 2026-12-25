@@ -89,14 +89,17 @@
   font-size: 0.75rem;
 }
 
-.card-sync-list-heading button {
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
+.card-sync-view-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.card-sync-view-toggle .MuiButton-root {
+  min-width: auto;
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 0.72rem;
 }
 
 .card-sync-history {
