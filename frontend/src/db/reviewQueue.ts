@@ -3,6 +3,7 @@ import type { IDBPDatabase } from 'idb'
 export interface ReviewQueueWord {
   word: string
   context: string
+  exampleSentence?: string
 }
 
 export interface ReviewQueueSnapshot {
@@ -37,6 +38,47 @@ export async function loadReviewQueue(db: IDBPDatabase<any>): Promise<ReviewQueu
 
 export async function saveReviewQueue(db: IDBPDatabase<any>, snapshot: ReviewQueueSnapshot): Promise<void> {
   await db.put('meta', JSON.stringify(snapshot), QUEUE_KEY)
+}
+
+export async function mergeReviewQueue(
+  db: IDBPDatabase<any>,
+  incoming: ReviewQueueWord[],
+  incomingAlreadyKnownCount = 0,
+): Promise<ReviewQueueSnapshot> {
+  const existing = await loadReviewQueue(db)
+  if (!existing) {
+    const snapshot = {
+      words: incoming,
+      currentIndex: 0,
+      alreadyKnownCount: incomingAlreadyKnownCount,
+    }
+    await saveReviewQueue(db, snapshot)
+    return snapshot
+  }
+
+  const words = [...existing.words]
+  const indexes = new Map(words.map((item, index) => [item.word, index]))
+  for (const item of incoming) {
+    const index = indexes.get(item.word)
+    if (index === undefined) {
+      indexes.set(item.word, words.length)
+      words.push(item)
+      continue
+    }
+    const previous = words[index]
+    words[index] = {
+      ...previous,
+      context: previous.context || item.context,
+      exampleSentence: previous.exampleSentence || item.exampleSentence,
+    }
+  }
+  const snapshot = {
+    words,
+    currentIndex: Math.min(existing.currentIndex, Math.max(0, words.length - 1)),
+    alreadyKnownCount: (existing.alreadyKnownCount ?? 0) + incomingAlreadyKnownCount,
+  }
+  await saveReviewQueue(db, snapshot)
+  return snapshot
 }
 
 export async function clearReviewQueue(db: IDBPDatabase<any>): Promise<void> {

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
 import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
-import { clearReviewQueue, loadReviewQueue, saveReviewQueue } from './db/reviewQueue'
+import { clearReviewQueue, loadReviewQueue, mergeReviewQueue } from './db/reviewQueue'
 import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
 import { getAnkiOptions } from './api/anki'
 import type { DictEntry } from './db/dictionary'
@@ -233,10 +233,10 @@ function AppContent({ view, setView }: AppContentProps) {
             return
           }
 
-          await saveReviewQueue(dbInstance, { words: unknownWords, currentIndex: 0, alreadyKnownCount: words.length - unknownWords.length })
-          setImportedWords(unknownWords)
-          setReviewCurrentIndex(0)
-          setAlreadyKnownImportCount(words.length - unknownWords.length)
+          const queue = await mergeReviewQueue(dbInstance, unknownWords, words.length - unknownWords.length)
+          setImportedWords(queue.words)
+          setReviewCurrentIndex(queue.currentIndex)
+          setAlreadyKnownImportCount(queue.alreadyKnownCount ?? 0)
           setReviewReturnView('lookup')
           setView('review')
         }}
@@ -291,10 +291,10 @@ function AppContent({ view, setView }: AppContentProps) {
             window.alert('All selected suspended words are already in your vocabulary.')
             return
           }
-          await saveReviewQueue(activeDb, { words: unknownWords, currentIndex: 0, alreadyKnownCount: words.length - unknownWords.length })
-          setImportedWords(unknownWords)
-          setReviewCurrentIndex(0)
-          setAlreadyKnownImportCount(words.length - unknownWords.length)
+          const queue = await mergeReviewQueue(activeDb, unknownWords, words.length - unknownWords.length)
+          setImportedWords(queue.words)
+          setReviewCurrentIndex(queue.currentIndex)
+          setAlreadyKnownImportCount(queue.alreadyKnownCount ?? 0)
           setReviewReturnView('anki-import')
           setView('review')
         }}
