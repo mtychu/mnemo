@@ -24,6 +24,9 @@ data/wiktionary-chinese.json.tmp
 *.db
 *.sqlite
 
+# Local examples and imported CSV fixtures
+examples/
+
 # Local Anki example-rotation bookkeeping
 data/example_rotation_state.json
 

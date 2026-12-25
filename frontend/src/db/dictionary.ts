@@ -240,7 +240,7 @@ interface MnemoDBSchema extends DBSchema {
 // ============================================================
 
 const DB_NAME = 'mnemo';
-const DB_VERSION = 5;  // Added cards store
+const DB_VERSION = 6;  // Preserve data across future schema upgrades
 
 /**
  * Open (or create) the database.
@@ -251,43 +251,34 @@ const DB_VERSION = 5;  // Added cards store
  */
 export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
   return openDB<MnemoDBSchema>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion, _newVersion) {
-      // If upgrading from an old version, delete everything and start fresh
-      if (oldVersion > 0) {
-        for (const name of db.objectStoreNames) {
-          db.deleteObjectStore(name);
-        }
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('entries')) {
+        const entriesStore = db.createObjectStore('entries', {
+          keyPath: undefined,
+          autoIncrement: true,
+        });
+        entriesStore.createIndex('traditional', 't', { unique: false });
+        entriesStore.createIndex('simplified', 's', { unique: false });
       }
-      
-      // Create "entries" table with indexes
-      const entriesStore = db.createObjectStore('entries', {
-        keyPath: undefined,       // No field as primary key
-        autoIncrement: true,      // Generate numeric IDs
-      });
-      
-      // Create indexes for fast lookups
-      // { unique: false } because multiple entries can have same simplified
-      // (e.g., 吃 and 喫 both have simplified 吃)
-      entriesStore.createIndex('traditional', 't', { unique: false });
-      entriesStore.createIndex('simplified', 's', { unique: false });
-      
-      // Create "knownWords" table
-      const knownStore = db.createObjectStore('knownWords', {
-        keyPath: 'word',  // The word itself is the primary key
-      });
-      knownStore.createIndex('simplified', 'simplified', { unique: false });
-      knownStore.createIndex('traditional', 'traditional', { unique: false });
-      
-      // Create "cards" table for flashcards
-      const cardsStore = db.createObjectStore('cards', {
-        keyPath: 'id',
-        autoIncrement: true,
-      });
-      cardsStore.createIndex('word', 'word', { unique: false });
-      cardsStore.createIndex('createdAt', 'createdAt', { unique: false });
-      
-      // Create "meta" table for tracking state
-      db.createObjectStore('meta');
+
+      if (!db.objectStoreNames.contains('knownWords')) {
+        const knownStore = db.createObjectStore('knownWords', { keyPath: 'word' });
+        knownStore.createIndex('simplified', 'simplified', { unique: false });
+        knownStore.createIndex('traditional', 'traditional', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('cards')) {
+        const cardsStore = db.createObjectStore('cards', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        cardsStore.createIndex('word', 'word', { unique: false });
+        cardsStore.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('meta')) {
+        db.createObjectStore('meta');
+      }
     },
   });
 }

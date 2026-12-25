@@ -101,6 +101,8 @@ function AppContent({ view, setView }: AppContentProps) {
   const [error, setError] = useState<string | null>(null)
   const [entryCount, setEntryCount] = useState(0)
   const [readyCardCount, setReadyCardCount] = useState(0)
+  const [savedCardCount, setSavedCardCount] = useState(0)
+  const [syncedCardCount, setSyncedCardCount] = useState(0)
   const [syncingCards, setSyncingCards] = useState(false)
   const [syncProgress, setSyncProgress] = useState<CardSyncProgress[]>([])
   const [syncMessage, setSyncMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
@@ -148,7 +150,10 @@ function AppContent({ view, setView }: AppContentProps) {
           
           // Count cards
           const cards = await dbInstance.getAll('cards')
-          setReadyCardCount(cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) !== 'synced').length)
+          const synced = cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced').length
+          setSavedCardCount(cards.length)
+          setSyncedCardCount(synced)
+          setReadyCardCount(cards.length - synced)
           
           setLoading(false)
           inputRef.current?.focus()
@@ -344,7 +349,10 @@ function AppContent({ view, setView }: AppContentProps) {
   async function refreshCardSummary() {
     if (!dbInstance) return
     const cards = await dbInstance.getAll('cards')
-    setReadyCardCount(cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) !== 'synced').length)
+    const synced = cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced').length
+    setSavedCardCount(cards.length)
+    setSyncedCardCount(synced)
+    setReadyCardCount(cards.length - synced)
   }
 
   async function handleHomepageSync() {
@@ -388,14 +396,18 @@ function AppContent({ view, setView }: AppContentProps) {
     <div className={`app ${results.length > 0 ? 'has-results' : 'is-empty'}`}>
       <header>
         <h1>mnemo</h1>
-        {readyCardCount > 0 && (
+        {savedCardCount > 0 && (
           <div className="card-sync-status-link">
             <Button className="card-sync-preview-link" size="small" onClick={() => setView('card-preview')}>
-              {readyCardCount} card{readyCardCount === 1 ? '' : 's'} ready to sync
+              {readyCardCount > 0
+                ? `${readyCardCount} ready · ${syncedCardCount} synced`
+                : `${syncedCardCount} card${syncedCardCount === 1 ? '' : 's'} synced`}
             </Button>
-            <IconButton className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
-              <RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
-            </IconButton>
+            {readyCardCount > 0 && (
+              <IconButton className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
+                <RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
+              </IconButton>
+            )}
           </div>
         )}
         {syncProgress.find(item => item.state === 'syncing') && (
