@@ -4,12 +4,21 @@ React + TypeScript + Vite frontend for mnemo.
 
 ## Run
 
+For the full workflow, run the local backend from the repository root in one terminal:
+
 ```bash
+python3 -m scripts.azure_tts_server
+```
+
+Then run the frontend in a second terminal:
+
+```bash
+cd frontend
 npm install
 npm run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. The backend listens on `127.0.0.1:8766` and is required for TTS audio, AI enrichment, and Anki-sync audio generation. The frontend itself can still run without it.
 
 ## Checks
 

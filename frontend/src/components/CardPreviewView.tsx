@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { ArrowLeft, RefreshCw, Volume2 } from 'lucide-react'
 import { FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import { getAnkiOptions } from '../api/anki'
-import { completeCardForSync, getAllCards, type Card, type CardSyncState } from '../db/cards'
+import { completeCardForSync, getAllCards, syncCardToAnki, type Card, type CardSyncProgress, type CardSyncState } from '../db/cards'
+import { useSpeech } from '../api/useSpeech'
 import './CardPreviewView.css'
 
 interface CardPreviewViewProps {
   db: IDBPDatabase<any>
+  syncProgress?: CardSyncProgress[]
+  syncMessage?: { kind: 'success' | 'error'; text: string } | null
   onBack: () => void
 }
 
@@ -23,6 +26,7 @@ function sortedCards(cards: Card[]): Card[] {
 }
 
 function DraftCardPreview({ card }: { card: Card }) {
+  const { play, loadingText } = useSpeech()
   const examples = card.examples?.length
     ? card.examples
     : card.exampleSentence
@@ -41,6 +45,15 @@ function DraftCardPreview({ card }: { card: Card }) {
       <div className="card-sync-preview-vocab">
         <span lang="zh-Hant">{card.word}</span>
         {card.simplified !== card.traditional && <small lang="zh-Hans">{card.simplified}</small>}
+        <IconButton
+          size="small"
+          onClick={() => void play(card.word, 'zh')}
+          disabled={loadingText !== null}
+          aria-label={`Listen to ${card.word}`}
+          title="Play vocabulary audio"
+        >
+          {loadingText === card.word ? '…' : <Volume2 size={18} aria-hidden="true" />}
+        </IconButton>
       </div>
       <div className="card-sync-preview-reading">
         <span>{card.pinyin || 'No reading'}</span>
@@ -64,7 +77,20 @@ function DraftCardPreview({ card }: { card: Card }) {
         <div className="card-sync-preview-examples">
           {examples.slice(0, 3).map((example, index) => (
             <section key={`${example.sentence}-${index}`}>
-              <span>Example {index + 1}</span>
+              <div className="card-sync-preview-example-heading">
+                <span>Example {index + 1}</span>
+                {index === 0 && (
+                  <IconButton
+                    size="small"
+                    onClick={() => void play(example.sentence, 'zh')}
+                    disabled={loadingText !== null}
+                    aria-label={`Listen to first example for ${card.word}`}
+                    title="Play example audio"
+                  >
+                    {loadingText === example.sentence ? '…' : <Volume2 size={16} aria-hidden="true" />}
+                  </IconButton>
+                )}
+              </div>
               <p lang="zh-Hant">{example.sentence}</p>
               {example.translation && <small>{example.translation}</small>}
             </section>
@@ -77,12 +103,13 @@ function DraftCardPreview({ card }: { card: Card }) {
   )
 }
 
-export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
+export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: CardPreviewViewProps) {
   const [cards, setCards] = useState<Card[]>([])
   const [decks, setDecks] = useState<string[]>([])
   const [deck, setDeck] = useState(() => window.localStorage.getItem(DECK_STORAGE_KEY) ?? 'TEST')
   const [loading, setLoading] = useState(true)
   const [completingIds, setCompletingIds] = useState<Set<number>>(new Set())
+  const [retryingIds, setRetryingIds] = useState<Set<number>>(new Set())
   const [error, setError] = useState<string | null>(null)
 
   const enrichPendingCards = async (loaded: Card[], active: () => boolean = () => true) => {
@@ -170,6 +197,27 @@ export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
     }
   }
 
+  const handleRetrySync = async (id: number) => {
+    if (!deck || retryingIds.has(id)) return
+    setRetryingIds(previous => new Set(previous).add(id))
+    setCards(previous => previous.map(card => card.id === id ? { ...card, syncState: 'syncing', syncError: undefined } : card))
+    setError(null)
+    try {
+      const synced = await syncCardToAnki(db, id, deck)
+      setCards(previous => previous.map(card => card.id === id ? synced : card))
+    } catch (requestError) {
+      const failed = await db.get('cards', id) as Card | undefined
+      if (failed) setCards(previous => previous.map(card => card.id === id ? failed : card))
+      setError(requestError instanceof Error ? requestError.message : 'Could not retry sync.')
+    } finally {
+      setRetryingIds(previous => {
+        const next = new Set(previous)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
   return (
     <main className="card-sync-view">
       <header className="card-sync-header">
@@ -214,6 +262,24 @@ export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
               </div>
             </div>
 
+            {(syncMessage || syncProgress.length > 0) && (
+              <section className="card-sync-history" aria-labelledby="card-sync-history-title">
+                <div>
+                  <h2 id="card-sync-history-title">Latest sync</h2>
+                  {syncMessage && <span className={`is-${syncMessage.kind}`}>{syncMessage.text}</span>}
+                </div>
+                <div className="card-sync-history-list">
+                  {syncProgress.map(item => (
+                    <div className={`card-sync-history-item is-${item.state}`} key={item.id}>
+                      <span lang="zh-Hant">{item.word}</span>
+                      <span>{item.state}</span>
+                      {item.message && <small>{item.message}</small>}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <div className="card-sync-list">
               {pendingCards.map(card => {
                 const id = card.id as number
@@ -223,12 +289,35 @@ export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
                     <div className="card-sync-item-toolbar">
                       <span className="card-sync-preview-label">{completingIds.has(id) ? 'Completing definitions & examples…' : 'Preview'}</span>
                       <div className="card-sync-state">
-                        <span>{completingIds.has(id) ? 'working' : state}</span>
+                        {state !== 'failed' && <span>{completingIds.has(id) ? 'working' : state}</span>}
                         {card.anki && <small>Previously: {card.anki.deck}</small>}
+                        <div className="card-sync-toolbar-actions">
+                          {state === 'failed' && (
+                            <IconButton
+                              className="card-sync-retry-icon"
+                              size="small"
+                              onClick={() => void handleRetrySync(id)}
+                              disabled={retryingIds.has(id) || !deck}
+                              aria-label={`Retry sync for ${card.word}`}
+                              title="Retry sync"
+                            >
+                              <RefreshCw className={retryingIds.has(id) ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
+                            </IconButton>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <DraftCardPreview card={card} />
-                    {card.syncError && <p className="card-sync-item-error">{card.syncError}</p>}
+                    {card.syncError && (
+                      <div className="card-sync-item-failure">
+                        <p className="card-sync-item-error">
+                          {card.syncError === 'Could not generate card audio.'
+                            ? 'The previous sync could not generate audio, usually because the local speech service was unavailable. The service can be retried now.'
+                            : card.syncError}
+                        </p>
+
+                      </div>
+                    )}
                   </article>
                 )
               })}

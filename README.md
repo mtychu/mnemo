@@ -78,7 +78,17 @@ import runs.
 
 ## Run Locally
 
-### Frontend
+### Frontend and local service
+
+Mnemo needs two local processes for the full workflow. The React frontend can load without the backend, but audio playback, AI enrichment, and Anki sync audio require the Python service on `127.0.0.1:8766`.
+
+Terminal 1, from the project root:
+
+```bash
+python3 -m scripts.azure_tts_server
+```
+
+Terminal 2:
 
 ```bash
 cd frontend
@@ -86,7 +96,7 @@ npm install                 # first run only
 npm run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. The service starts with the repository `.env`; `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` are required for audio, and `AZURE_LUNA_KEY` is required for AI enrichment.
 
 Useful checks:
 
@@ -171,8 +181,9 @@ automatic clip-count limit; storage usage grows with the requested audio.
 Browser storage may be cleared or evicted, and is specific to the browser
 profile and origin. It is not a permanent backup. If storage is unavailable,
 audio is cached in memory only for the current session.
-Audio is played in the app, not yet attached to Anki notes. Japanese playback
-still uses browser speech.
+Audio is played in the app and, during synchronization, generated MP3 audio is
+stored in Anki and attached to the `glyph-zh` note's vocabulary and first
+example fields. Japanese playback still uses browser speech.
 
 For on-demand AI card enrichment in the Chinese review queue, add
 `AZURE_LUNA_KEY` to the root `.env` file. The default Responses endpoint is

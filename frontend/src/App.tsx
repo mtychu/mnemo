@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
 import { ThemeProvider } from '@mui/material/styles'
-import { Accordion, AccordionDetails, AccordionSummary, Button, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
-import { ChevronDown, Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
+import { Button, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
+import { Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
 import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
 import { clearReviewQueue, loadReviewQueue, mergeReviewQueue } from './db/reviewQueue'
 import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
@@ -339,7 +339,7 @@ function AppContent({ view, setView }: AppContentProps) {
   }
 
   if (view === 'card-preview' && dbInstance) {
-    return <CardPreviewView db={dbInstance} onBack={() => setView('lookup')} />
+    return <CardPreviewView db={dbInstance} syncProgress={syncProgress} syncMessage={syncMessage} onBack={() => setView('lookup')} />
   }
 
   if (view === 'glyph-preview') {
@@ -422,22 +422,6 @@ function AppContent({ view, setView }: AppContentProps) {
               ) : null
             })()}
           </div>
-        )}
-        {syncProgress.some(item => item.state !== 'syncing') && (
-          <Accordion className="home-sync-history" disableGutters elevation={0}>
-            <AccordionSummary expandIcon={<ChevronDown size={16} aria-hidden="true" />}>
-              Sync history ({syncProgress.filter(item => item.state !== 'syncing').length})
-            </AccordionSummary>
-            <AccordionDetails>
-              {syncProgress.filter(item => item.state !== 'syncing').map(item => (
-                <div className={`home-sync-progress-item is-${item.state}`} key={item.id}>
-                  <span lang="zh-Hant">{item.word}</span>
-                  <span>{item.state}</span>
-                  {item.message && <small>{item.message}</small>}
-                </div>
-              ))}
-            </AccordionDetails>
-          </Accordion>
         )}
         {syncMessage && <p className={`home-sync-message is-${syncMessage.kind}`} role={syncMessage.kind === 'error' ? 'alert' : 'status'}>{syncMessage.text}</p>}
       </header>

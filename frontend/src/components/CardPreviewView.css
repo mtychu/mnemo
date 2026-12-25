@@ -99,6 +99,83 @@
   cursor: pointer;
 }
 
+.card-sync-history {
+  margin: 12px 0 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.card-sync-history > div:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.card-sync-history h2 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.card-sync-history > div:first-child > span {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.card-sync-history > div:first-child > span.is-error {
+  color: var(--danger);
+}
+
+.card-sync-history > div:first-child > span.is-success {
+  color: var(--success);
+}
+
+.card-sync-history-list {
+  display: grid;
+  gap: 1px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.card-sync-history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 5px 2px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.card-sync-history-item > span:first-child {
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.card-sync-history-item small {
+  grid-column: 1 / -1;
+  color: var(--danger);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.card-sync-history-item.is-synced {
+  border-left-color: var(--success);
+}
+
+.card-sync-history-item.is-failed {
+  border-left-color: var(--danger);
+}
+
+.card-sync-history-item.is-syncing {
+  border-left-color: var(--accent);
+}
+
 .card-sync-list {
   display: grid;
   gap: 14px;
@@ -137,6 +214,22 @@
   gap: 2px;
 }
 
+.card-sync-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.card-sync-toolbar-actions .MuiIconButton-root {
+  width: 28px;
+  height: 28px;
+  color: var(--text-muted);
+}
+
+.card-sync-toolbar-actions .card-sync-retry-icon {
+  color: var(--danger);
+}
+
 .card-sync-state span {
   color: var(--text-muted);
   font-family: var(--mono);
@@ -144,10 +237,24 @@
   text-transform: uppercase;
 }
 
-.card-sync-item[data-state='failed'] .card-sync-state span,
+.card-sync-item[data-state='failed'] .card-sync-state span {
+  color: var(--danger);
+}
+
+.card-sync-item-failure {
+  padding: 9px 12px;
+  border-top: 1px solid var(--border);
+}
+
 .card-sync-item-error,
 .card-sync-error {
   color: var(--danger);
+}
+
+.card-sync-item-error {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
 }
 
 .card-sync-state small {
@@ -190,6 +297,13 @@
 .card-sync-preview-vocab small {
   color: var(--text-muted);
   font-size: 1rem;
+}
+
+.card-sync-preview-vocab .MuiIconButton-root {
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  color: var(--accent);
 }
 
 .card-sync-preview-reading {
@@ -241,6 +355,19 @@
   overflow-wrap: anywhere;
 }
 
+.card-sync-preview-example-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-sync-preview-example-heading .MuiIconButton-root {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
 .card-sync-preview-examples {
   display: grid;
   gap: 8px;
@@ -270,12 +397,8 @@
   margin-bottom: 4px;
 }
 
-.card-sync-item-error {
-  margin: 0;
-  padding: 10px 14px;
-  border-top: 1px solid var(--danger);
+.card-sync-item-failure {
   background: var(--danger-dim);
-  font-size: 0.78rem;
 }
 
 .card-sync-submit {
