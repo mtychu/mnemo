@@ -749,6 +749,30 @@
   font-size: 0.95rem;
 }
 
+.review-view .remove-from-queue-btn {
+  display: block;
+  margin: 8px 0 0 auto;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.review-view .remove-from-queue-btn:hover,
+.review-view .remove-from-queue-btn:focus-visible {
+  color: var(--danger);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.review-view .remove-from-queue-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .review-actions .action-btn.lookup {
   background: var(--bg-elevated);
   color: var(--text-h);

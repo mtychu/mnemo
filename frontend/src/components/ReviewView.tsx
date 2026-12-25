@@ -30,6 +30,7 @@ type NuanceOpen = Record<ContentLanguage, boolean>
 
 interface ReviewSnapshot {
   index: number
+  words: ImportedWord[]
   state: ReviewState
   results: DictEntry[]
   senseChoices: SenseChoice[]
@@ -349,6 +350,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
 
   const captureSnapshot = (): ReviewSnapshot => ({
     index: currentIndex,
+    words: [...reviewWords],
     state,
     results,
     senseChoices,
@@ -389,6 +391,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       history.current.pop()
       setCanUndo(history.current.length > 0)
       const previous = step.snapshot
+      setReviewWords(previous.words)
       setCurrentIndex(previous.index)
       setState(previous.state)
       setResults(previous.results)
@@ -718,9 +721,16 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     }
   }
 
-  const handleSkip = () => {
-    rememberAction(captureSnapshot())
-    goNext()
+  const handleRemoveFromQueue = () => {
+    const snapshot = captureSnapshot()
+    rememberAction(snapshot)
+    const nextWords = reviewWords.filter((_, index) => index !== currentIndex)
+    setReviewWords(nextWords)
+    resetWord()
+    if (nextWords.length === 0 || currentIndex >= nextWords.length) {
+      setCurrentIndex(Math.max(0, nextWords.length - 1))
+      setState('done')
+    }
   }
 
   useEffect(() => {
@@ -1079,11 +1089,12 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                 ))}
               </section>
               <div className="generation-actions card-actions">
-                <button className="secondary-btn" onClick={handleSkip} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip this word</button>
+                <button className="secondary-btn" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip & mark as known</button>
                 <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || allExamples.length === 0 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
                   {saving ? 'Saving…' : 'Save card & next'}
                 </button>
               </div>
+              <button className="remove-from-queue-btn" type="button" onClick={handleRemoveFromQueue} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Remove from queue</button>
             </div>
           )}
         </section>
