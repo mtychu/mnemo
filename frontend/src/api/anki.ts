@@ -376,16 +376,30 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
 
 async function fetchTtsBlob(text: string): Promise<Blob> {
   return getCachedSpeech(text, async () => {
-    const response = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-    })
-    if (!response.ok) {
-      const data = await response.json().catch(() => null) as { error?: string } | null
-      throw new Error(data?.error || 'Could not generate card audio.')
+    let response: Response
+    try {
+      response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })
+    } catch {
+      throw new Error('Could not reach the speech service. Start it with `python3 -m scripts.azure_tts_server`.')
     }
-    return response.blob()
+    if (!response.ok) {
+      const contentType = response.headers.get('content-type') ?? ''
+      const data = contentType.includes('application/json')
+        ? await response.json().catch(() => null) as { error?: string } | null
+        : null
+      if (data?.error) throw new Error(data.error)
+      if (response.status === 500 || response.status === 502 || response.status === 503 || response.status === 504) {
+        throw new Error('Could not reach the speech service on port 8766. Start `scripts.azure_tts_server` and retry sync.')
+      }
+      throw new Error(`Could not generate card audio (HTTP ${response.status}).`)
+    }
+    const audio = await response.blob()
+    if (!audio.size) throw new Error('The speech service returned empty audio.')
+    return audio
   })
 }
 
