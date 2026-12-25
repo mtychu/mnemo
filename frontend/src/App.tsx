@@ -1,19 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
-import { Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
+import { ThemeProvider } from '@mui/material/styles'
+import { Accordion, AccordionDetails, AccordionSummary, Button, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
+import { ChevronDown, Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
 import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
 import { clearReviewQueue, loadReviewQueue, mergeReviewQueue } from './db/reviewQueue'
 import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
 import { getAnkiOptions } from './api/anki'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
-import { ImportView, type ImportedWord } from './components/ImportView'
-import { ReviewView } from './components/ReviewView'
-import { WordDetail } from './components/WordDetail'
-import { AnkiImportView } from './components/AnkiImportView'
-import { CardPreviewView } from './components/CardPreviewView'
-import { AnkiVocabularyBuilder } from './components/AnkiVocabularyBuilder'
-import { DictionaryImportView } from './components/DictionaryImportView'
-import { GlyphPreview } from './components/GlyphPreview'
+import type { ImportedWord } from './components/ImportView'
+import { createMnemoTheme } from './theme'
 import './App.css'
 
 type View = 'lookup' | 'import' | 'dictionary-import' | 'anki-import' | 'anki-vocabulary' | 'review' | 'card-preview' | 'glyph-preview'
@@ -21,6 +17,15 @@ type Theme = 'light' | 'dark'
 
 const THEME_STORAGE_KEY = 'mnemo-theme'
 const DECK_STORAGE_KEY = 'mnemo-anki-output-deck'
+
+const ImportView = lazy(() => import('./components/ImportView').then(module => ({ default: module.ImportView })))
+const ReviewView = lazy(() => import('./components/ReviewView').then(module => ({ default: module.ReviewView })))
+const WordDetail = lazy(() => import('./components/WordDetail').then(module => ({ default: module.WordDetail })))
+const AnkiImportView = lazy(() => import('./components/AnkiImportView').then(module => ({ default: module.AnkiImportView })))
+const CardPreviewView = lazy(() => import('./components/CardPreviewView').then(module => ({ default: module.CardPreviewView })))
+const AnkiVocabularyBuilder = lazy(() => import('./components/AnkiVocabularyBuilder').then(module => ({ default: module.AnkiVocabularyBuilder })))
+const DictionaryImportView = lazy(() => import('./components/DictionaryImportView').then(module => ({ default: module.DictionaryImportView })))
+const GlyphPreview = lazy(() => import('./components/GlyphPreview').then(module => ({ default: module.GlyphPreview })))
 
 function getInitialTheme(): Theme {
   const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
@@ -35,7 +40,7 @@ let initPromise: Promise<void> | null = null;
 function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
   const [view, setView] = useState<View>('lookup')
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -43,39 +48,38 @@ function App() {
   }, [theme])
 
   const nextTheme = theme === 'light' ? 'dark' : 'light'
+  const muiTheme = useMemo(() => createMnemoTheme(theme), [theme])
 
   return (
-    <>
+    <ThemeProvider theme={muiTheme}>
       <div className="app-settings">
-        <button
+        <IconButton
           className="app-settings-toggle"
-          type="button"
           aria-label="Open settings"
-          aria-expanded={settingsOpen}
+          aria-expanded={Boolean(settingsAnchor)}
           title="Settings"
-          onClick={() => setSettingsOpen(open => !open)}
+          onClick={event => setSettingsAnchor(event.currentTarget)}
         >
           <Settings size={18} aria-hidden="true" />
-        </button>
-        {settingsOpen && (
-          <div className="app-settings-popover">
-            <p>Settings</p>
-            <button type="button" onClick={() => setTheme(nextTheme)}>
-              {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-              <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-            </button>
-            <button type="button" onClick={() => {
-              setView('glyph-preview')
-              setSettingsOpen(false)
-            }}>
-              <Eye size={17} aria-hidden="true" />
-              <span>Preview Glyph cards</span>
-            </button>
-          </div>
-        )}
+        </IconButton>
+        <Menu anchorEl={settingsAnchor} open={Boolean(settingsAnchor)} onClose={() => setSettingsAnchor(null)}>
+          <MenuItem onClick={() => { setTheme(nextTheme); setSettingsAnchor(null) }}>
+            <ListItemIcon>{theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}</ListItemIcon>
+            <ListItemText>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</ListItemText>
+          </MenuItem>
+          <MenuItem onClick={() => {
+            setView('glyph-preview')
+            setSettingsAnchor(null)
+          }}>
+            <ListItemIcon><Eye size={17} aria-hidden="true" /></ListItemIcon>
+            <ListItemText>Preview Glyph cards</ListItemText>
+          </MenuItem>
+        </Menu>
       </div>
-      <AppContent view={view} setView={setView} />
-    </>
+      <Suspense fallback={<div className="loading-screen"><h1>mnemo</h1><p>Loading view…</p></div>}>
+        <AppContent view={view} setView={setView} />
+      </Suspense>
+    </ThemeProvider>
   )
 }
 
@@ -197,7 +201,7 @@ function AppContent({ view, setView }: AppContentProps) {
       <div className="error-screen">
         <h1>Error</h1>
         <p>{error}</p>
-        <button onClick={() => window.location.reload()}>Retry</button>
+        <Button variant="contained" onClick={() => window.location.reload()}>Retry</Button>
       </div>
     )
   }
@@ -386,12 +390,12 @@ function AppContent({ view, setView }: AppContentProps) {
         <h1>mnemo</h1>
         {readyCardCount > 0 && (
           <div className="card-sync-status-link">
-            <button type="button" className="card-sync-preview-link" onClick={() => setView('card-preview')}>
+            <Button className="card-sync-preview-link" size="small" onClick={() => setView('card-preview')}>
               {readyCardCount} card{readyCardCount === 1 ? '' : 's'} ready to sync
-            </button>
-            <button type="button" className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
+            </Button>
+            <IconButton className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
               <RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
         )}
         {syncProgress.find(item => item.state === 'syncing') && (
@@ -408,9 +412,11 @@ function AppContent({ view, setView }: AppContentProps) {
           </div>
         )}
         {syncProgress.some(item => item.state !== 'syncing') && (
-          <details className="home-sync-history">
-            <summary>Sync history ({syncProgress.filter(item => item.state !== 'syncing').length})</summary>
-            <div>
+          <Accordion className="home-sync-history" disableGutters elevation={0}>
+            <AccordionSummary expandIcon={<ChevronDown size={16} aria-hidden="true" />}>
+              Sync history ({syncProgress.filter(item => item.state !== 'syncing').length})
+            </AccordionSummary>
+            <AccordionDetails>
               {syncProgress.filter(item => item.state !== 'syncing').map(item => (
                 <div className={`home-sync-progress-item is-${item.state}`} key={item.id}>
                   <span lang="zh-Hant">{item.word}</span>
@@ -418,42 +424,43 @@ function AppContent({ view, setView }: AppContentProps) {
                   {item.message && <small>{item.message}</small>}
                 </div>
               ))}
-            </div>
-          </details>
+            </AccordionDetails>
+          </Accordion>
         )}
         {syncMessage && <p className={`home-sync-message is-${syncMessage.kind}`} role={syncMessage.kind === 'error' ? 'alert' : 'status'}>{syncMessage.text}</p>}
       </header>
       
       <div className="search-container">
-        <input
-          ref={inputRef}
-          type="text"
+        <TextField
+          inputRef={inputRef}
           className="search-input"
           placeholder="輸入中文..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
+          fullWidth
+          slotProps={{
+            htmlInput: {
+              autoComplete: 'off',
+              autoCorrect: 'off',
+              autoCapitalize: 'off',
+              spellCheck: false,
+            },
+          }}
         />
         <p className="entry-count">{entryCount.toLocaleString()} dictionary entries</p>
       </div>
 
       <nav className="home-path-actions" aria-label="Mnemo workflows">
-        <button type="button" onClick={() => setView('import')}>
-          <Upload size={17} aria-hidden="true" />
+        <Button variant="outlined" onClick={() => setView('import')} startIcon={<Upload size={17} aria-hidden="true" />}>
           Vocabulary
-        </button>
-        <button type="button" onClick={() => setView('dictionary-import')}>
-          <Database size={17} aria-hidden="true" />
+        </Button>
+        <Button variant="outlined" onClick={() => setView('dictionary-import')} startIcon={<Database size={17} aria-hidden="true" />}>
           Import dictionaries
-        </button>
+        </Button>
         {importedWords.length > 0 && (
-          <button type="button" onClick={() => setView('review')}>
-            <ListChecks size={17} aria-hidden="true" />
+          <Button variant="outlined" onClick={() => setView('review')} startIcon={<ListChecks size={17} aria-hidden="true" />}>
             Resume review queue ({importedWords.length})
-          </button>
+          </Button>
         )}
       </nav>
 

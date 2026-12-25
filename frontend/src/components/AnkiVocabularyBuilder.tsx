@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Check, Search } from 'lucide-react'
+import { Button, Checkbox, FormControl, FormControlLabel, IconButton, InputLabel, ListItemText, MenuItem, Select } from '@mui/material'
+import type { SelectChangeEvent } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import {
   getAnkiModelsForScope,
@@ -199,9 +201,9 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
   return (
     <main className="anki-import-view">
       <header>
-        <button className="back-btn" type="button" onClick={phase === 'preview' ? () => setPhase('scope') : onBack} aria-label={phase === 'preview' ? 'Back to scope' : 'Back'}>
+        <IconButton className="back-btn" onClick={phase === 'preview' ? () => setPhase('scope') : onBack} aria-label={phase === 'preview' ? 'Back to scope' : 'Back'}>
           <ArrowLeft size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
         <h1>Build vocabulary from Anki</h1>
       </header>
 
@@ -214,26 +216,34 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
           <>
             <p className="anki-intro">Choose which cards represent vocabulary you already understand. Mnemo will read the selected vocabulary field and validated words from the chosen sentence fields.</p>
 
-            <label>
-              Deck scope
-              <select value={allDecks ? 'all' : 'selected'} onChange={event => setAllDecks(event.target.value === 'all')}>
-                <option value="all">All decks</option>
-                <option value="selected">Selected decks</option>
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-deck-scope-label">Deck scope</InputLabel>
+              <Select
+                labelId="anki-deck-scope-label"
+                value={allDecks ? 'all' : 'selected'}
+                label="Deck scope"
+                onChange={event => setAllDecks(event.target.value === 'all')}
+              >
+                <MenuItem value="all">All decks</MenuItem>
+                <MenuItem value="selected">Selected decks</MenuItem>
+              </Select>
+            </FormControl>
 
             {!allDecks && (
               <fieldset className="anki-scope-options">
                 <legend>Decks</legend>
                 {decks.map(deck => (
-                  <label key={deck}>
-                    <input
-                      type="checkbox"
-                      checked={selectedDecks.includes(deck)}
-                      onChange={() => setSelectedDecks(previous => previous.includes(deck) ? previous.filter(item => item !== deck) : [...previous, deck])}
-                    />
-                    <span>{deck}</span>
-                  </label>
+                  <FormControlLabel
+                    key={deck}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={selectedDecks.includes(deck)}
+                        onChange={() => setSelectedDecks(previous => previous.includes(deck) ? previous.filter(item => item !== deck) : [...previous, deck])}
+                      />
+                    }
+                    label={deck}
+                  />
                 ))}
               </fieldset>
             )}
@@ -242,66 +252,56 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
               Known vocabulary includes only reviewed, unsuspended cards without the Anki <code>leech</code> tag.
             </p>
 
-            <label>
-              Note type
-              <select value={modelName} onChange={event => setModelName(event.target.value)} disabled={!models.length || working}>
-                {models.map(model => <option key={model.name} value={model.name}>{model.name}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-note-type-label">Note type</InputLabel>
+              <Select labelId="anki-note-type-label" value={modelName} label="Note type" onChange={event => setModelName(event.target.value)} disabled={!models.length || working}>
+                {models.map(model => <MenuItem key={model.name} value={model.name}>{model.name}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <label>
-              Card type
-              <select value={templateOrd === undefined ? '' : templateOrd} onChange={event => setTemplateOrd(event.target.value === '' ? undefined : Number(event.target.value))}>
-                <option value="">All card types</option>
-                {templates.map(template => <option key={template.ord} value={template.ord}>{template.name}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-card-type-label">Card type</InputLabel>
+              <Select labelId="anki-card-type-label" value={templateOrd === undefined ? 'all' : String(templateOrd)} label="Card type" onChange={event => setTemplateOrd(event.target.value === 'all' ? undefined : Number(event.target.value))}>
+                <MenuItem value="all">All card types</MenuItem>
+                {templates.map(template => <MenuItem key={template.ord} value={String(template.ord)}>{template.name}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <label>
-              Vocabulary field
-              <select value={vocabField} onChange={event => setVocabField(event.target.value)}>
-                {selectedModel?.fields.map(field => <option key={field} value={field}>{field}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-vocabulary-field-label">Vocabulary field</InputLabel>
+              <Select labelId="anki-vocabulary-field-label" value={vocabField} label="Vocabulary field" onChange={event => setVocabField(event.target.value)}>
+                {selectedModel?.fields.map(field => <MenuItem key={field} value={field}>{field}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <div className="anki-multi-select-control">
-              <span className="anki-multi-select-label">Sentence fields</span>
-              <details className="anki-multi-select">
-                <summary>
-                  <span>{sentenceFields.length ? `${sentenceFields.length} selected` : 'Select sentence fields'}</span>
-                  <span aria-hidden="true">⌄</span>
-                </summary>
-                <div className="anki-multi-select-menu" role="listbox" aria-multiselectable="true" aria-label="Sentence fields">
-                  {selectedModel?.fields.map(field => {
-                    const selected = sentenceFields.includes(field)
-                    return (
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        key={field}
-                        onClick={() => setSentenceFields(previous => previous.includes(field)
-                          ? previous.filter(item => item !== field)
-                          : [...previous, field])}
-                      >
-                        <span className="anki-multi-select-check" aria-hidden="true">{selected && <Check size={15} />}</span>
-                        <span>{field}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </details>
-              {sentenceFields.length > 0 && (
-                <p className="anki-multi-select-summary">{sentenceFields.join(', ')}</p>
-              )}
-            </div>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-sentence-fields-label">Sentence fields</InputLabel>
+              <Select<string[]>
+                multiple
+                labelId="anki-sentence-fields-label"
+                value={sentenceFields}
+                label="Sentence fields"
+                onChange={(event: SelectChangeEvent<string[]>) => {
+                  const value = event.target.value
+                  setSentenceFields(typeof value === 'string' ? value.split(',') : value)
+                }}
+                renderValue={selected => selected.join(', ')}
+              >
+                {selectedModel?.fields.map(field => (
+                  <MenuItem key={field} value={field}>
+                    <Checkbox checked={sentenceFields.includes(field)} size="small" />
+                    <ListItemText primary={field} />
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
 
-            <button className="anki-preview-btn" type="button" onClick={() => void handlePreview()} disabled={working || !activeDecks.length || !modelName || !vocabField}>
-              <Search size={17} aria-hidden="true" /> {working ? 'Previewing…' : 'Preview vocabulary'}
-            </button>
-            <button className="anki-repair-btn" type="button" onClick={() => void handleRepairLeechVocabulary()} disabled={working || !activeDecks.length || !modelName || !vocabField}>
+            <Button className="anki-preview-btn" variant="contained" onClick={() => void handlePreview()} disabled={working || !activeDecks.length || !modelName || !vocabField} startIcon={<Search size={17} aria-hidden="true" />}>
+              {working ? 'Previewing…' : 'Preview vocabulary'}
+            </Button>
+            <Button className="anki-repair-btn" variant="outlined" onClick={() => void handleRepairLeechVocabulary()} disabled={working || !activeDecks.length || !modelName || !vocabField}>
               Remove leech-only Anki words from known vocabulary
-            </button>
+            </Button>
           </>
         )}
 
@@ -317,12 +317,12 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
             <section className="anki-preview">
               <div className="anki-preview-header">
                 <strong>{vocabularyWords.length} vocabulary-field words</strong>
-                <button type="button" onClick={() => setSelectedWords(new Set(preview.words.map(word => word.word)))}>Select all</button>
+                <Button size="small" onClick={() => setSelectedWords(new Set(preview.words.map(word => word.word)))}>Select all</Button>
               </div>
               <div className="anki-word-list">
                 {vocabularyWords.map(word => (
                   <label className="anki-word-item" key={word.word}>
-                    <input type="checkbox" checked={selectedWords.has(word.word)} onChange={() => toggleWord(word.word)} />
+                    <Checkbox size="small" checked={selectedWords.has(word.word)} onChange={() => toggleWord(word.word)} />
                     <span>{word.word}</span><small>vocabulary</small>
                   </label>
                 ))}
@@ -337,16 +337,16 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
               <div className="anki-word-list">
                 {sentenceWords.map(word => (
                   <label className="anki-word-item" key={word.word}>
-                    <input type="checkbox" checked={selectedWords.has(word.word)} onChange={() => toggleWord(word.word)} />
+                    <Checkbox size="small" checked={selectedWords.has(word.word)} onChange={() => toggleWord(word.word)} />
                     <span>{word.word}</span><small>example</small>
                   </label>
                 ))}
               </div>
             </section>
 
-            <button className="anki-import-btn" type="button" onClick={() => void handleImport()} disabled={working || selectedWords.size === 0}>
-              <Check size={17} aria-hidden="true" /> {working ? 'Importing…' : `Add ${selectedWords.size} words to vocabulary`}
-            </button>
+            <Button className="anki-import-btn" variant="contained" onClick={() => void handleImport()} disabled={working || selectedWords.size === 0} startIcon={<Check size={17} aria-hidden="true" />}>
+              {working ? 'Importing…' : `Add ${selectedWords.size} words to vocabulary`}
+            </Button>
           </>
         )}
       </div>

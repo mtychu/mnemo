@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Languages } from 'lucide-react'
+import { Button, IconButton } from '@mui/material'
 import './ImportView.css'
 
 interface DictionaryImportViewProps {
@@ -30,9 +31,9 @@ export function DictionaryImportView({ onImportDictionary, onImportWiktionaryDic
   return (
     <div className="import-view">
       <header>
-        <button className="back-btn icon-back-btn" type="button" onClick={onBack} aria-label="Back" title="Back">
+        <IconButton className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
         <h1>Import Dictionaries</h1>
       </header>
 
@@ -51,14 +52,12 @@ export function DictionaryImportView({ onImportDictionary, onImportWiktionaryDic
           style={{ display: 'none' }}
         />
         <div className="import-source-actions" aria-label="Dictionary sources">
-          <button type="button" onClick={() => dictionaryInputRef.current?.click()} disabled={importing}>
-            <BookOpen size={16} aria-hidden="true" />
-            <span>Import MOE dictionary</span>
-          </button>
-          <button type="button" onClick={() => wiktionaryInputRef.current?.click()} disabled={importing}>
-            <Languages size={16} aria-hidden="true" />
-            <span>Import Wiktionary senses</span>
-          </button>
+          <Button variant="outlined" onClick={() => dictionaryInputRef.current?.click()} disabled={importing} startIcon={<BookOpen size={16} aria-hidden="true" />}>
+            Import MOE dictionary
+          </Button>
+          <Button variant="outlined" onClick={() => wiktionaryInputRef.current?.click()} disabled={importing} startIcon={<Languages size={16} aria-hidden="true" />}>
+            Import Wiktionary senses
+          </Button>
         </div>
 
         <input

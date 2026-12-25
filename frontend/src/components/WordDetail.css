@@ -1,15 +1,3 @@
-/* Word Detail overlay */
-.word-detail-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  z-index: 100;
-  padding: 20px;
-}
-
 .word-detail {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -289,16 +277,8 @@
   text-transform: uppercase;
 }
 
-.lookup-context-section input {
+.lookup-context-section .MuiFormControl-root {
   width: 100%;
-  height: 38px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: inherit;
-  box-sizing: border-box;
 }
 
 .word-detail .lookup-stage {
@@ -565,23 +545,14 @@
 
 .notes-input {
   width: 100%;
-  padding: 12px;
-  font-size: 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+}
+
+.notes-input .MuiInputBase-root {
   background: var(--bg);
-  color: var(--text);
-  resize: vertical;
-  font-family: inherit;
 }
 
-.notes-input::placeholder {
+.notes-input textarea::placeholder {
   color: var(--text-muted);
-}
-
-.notes-input:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 /* Card actions */

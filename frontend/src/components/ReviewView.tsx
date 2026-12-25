@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { Check, ChevronRight, List, Plus, Search as SearchIcon, Undo2, Volume2, X } from 'lucide-react'
+import { Accordion, AccordionDetails, AccordionSummary, Button, IconButton, TextField } from '@mui/material'
 import { lookupWithVariants, search } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
@@ -116,13 +117,15 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
       <label className="dictionary-search-label" htmlFor="review-dictionary-search">Dictionary</label>
       <div className="dictionary-search-control">
         <SearchIcon size={16} aria-hidden="true" />
-        <input
+        <TextField
           id="review-dictionary-search"
           type="search"
           value={query}
           onChange={event => setQuery(event.target.value)}
           placeholder="Search Chinese or an entry"
-          autoComplete="off"
+          slotProps={{ htmlInput: { autoComplete: 'off' } }}
+          size="small"
+          fullWidth
         />
       </div>
       {error && <p className="dictionary-panel-error" role="alert">{error}</p>}
@@ -138,8 +141,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
             <div className="dictionary-result-heading">
               <strong lang="zh-Hant">{entry.t}</strong>
               {entry.t !== entry.s && <span lang="zh-Hans">({entry.s})</span>}
-              <button
-                type="button"
+              <IconButton
                 className="dictionary-add-queue-btn"
                 onClick={() => onAddWord(entry.t)}
                 disabled={queued}
@@ -147,7 +149,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
                 title={queued ? 'Already in queue' : 'Add to queue'}
               >
                 {queued ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
-              </button>
+              </IconButton>
             </div>
             <PronunciationDetails text={entry.t} dictionaryReading={entry.p} />
             <ul className={entry.definitionLanguage === 'zh' ? 'dictionary-result-definitions target-language' : 'dictionary-result-definitions'}>
@@ -213,14 +215,17 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
   }, [open, text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadingsKey, attempt])
 
   return (
-    <details className="reveal-details reading-reveal" open={open}>
-      <summary aria-label="Show Pinyin and Zhuyin" title="Pinyin and Zhuyin" onClick={event => {
-        event.preventDefault()
-        setOpen(previous => !previous)
-      }}>
-        <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">ㄅ</span>
-      </summary>
-      <div className="reveal-content">
+    <Accordion
+      className="reveal-details reading-reveal"
+      expanded={open}
+      onChange={(_, expanded) => setOpen(expanded)}
+      disableGutters
+      elevation={0}
+    >
+      <AccordionSummary aria-label="Show Pinyin and Zhuyin" title="Pinyin and Zhuyin" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+        <span aria-hidden="true">ㄅ</span>
+      </AccordionSummary>
+      <AccordionDetails className="reveal-content">
         {loading && <p>Loading reading…</p>}
         {readings && readings.length > 1 && <p>Possible readings</p>}
         {readings?.map(reading => (
@@ -228,10 +233,10 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
             <p>{reading.pinyin}</p><p lang="zh-Bopo">{reading.zhuyin}</p>
           </div>
         ))}
-        {readingError && <p role="alert">{readingError} <button type="button" onClick={() => setAttempt(previous => previous + 1)}>Retry</button></p>}
+        {readingError && <p role="alert">{readingError} <Button size="small" onClick={() => setAttempt(previous => previous + 1)}>Retry</Button></p>}
         {children}
-      </div>
-    </details>
+      </AccordionDetails>
+    </Accordion>
   )
 }
 
@@ -784,12 +789,12 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               <span className="stat-label">looked up</span>
             </div>
           </div>
-          <button type="button" className="review-undo-btn" onClick={() => void handleUndo()} disabled={!canUndo || undoing} aria-label="Undo last review action" title="Undo last review action">
+          <IconButton className="review-undo-btn" onClick={() => void handleUndo()} disabled={!canUndo || undoing} aria-label="Undo last review action" title="Undo last review action">
             <Undo2 size={20} aria-hidden="true" />
-          </button>
-          <button className="primary-btn" onClick={onDone} disabled={undoing}>
+          </IconButton>
+          <Button className="primary-btn" variant="contained" onClick={onDone} disabled={undoing}>
             Back to Search
-          </button>
+          </Button>
         </div>
       </div>
     )
@@ -818,8 +823,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           {choice.entry?.source && <span className="sense-source">{choice.entry.source}</span>}
           {!choice.entry && <span className="sense-source">AI definition</span>}
         </div>
-        <button
-          type="button"
+        <IconButton
           className="sense-choice"
           aria-label={`${selected ? 'Deselect' : 'Select'} meaning: ${choice.definition}`}
           aria-pressed={selected}
@@ -828,7 +832,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           title={selected ? 'Deselect meaning' : 'Select meaning'}
         >
           {selected && <Check size={18} aria-hidden="true" />}
-        </button>
+        </IconButton>
       </div>
       <PronunciationDetails text={choice.entry?.t ?? currentWord.word} dictionaryReading={choice.entry?.p} />
     </div>
@@ -843,8 +847,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       <div className="nuance-card">
         {(['en', 'zh'] as const).map(language => (
           <div className="nuance-row" key={language}>
-            <button
-              type="button"
+            <Button
               className="nuance-expander"
               aria-expanded={nuanceOpen[language]}
               aria-label={language === 'en' ? 'English nuance' : 'Target-language nuance'}
@@ -858,7 +861,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             >
               <ChevronRight size={16} aria-hidden="true" />
               <span>{language === 'en' ? 'EN' : 'TL'}</span>
-            </button>
+            </Button>
             {nuanceOpen[language] && (
               <div className="nuance-content">
                 {nuanceLoading === language && <p role="status">Looking up…</p>}
@@ -866,7 +869,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                 {nuanceErrors[language] && (
                   <div className="empty-definitions">
                     <p role="alert">{nuanceErrors[language]}</p>
-                    <button className="secondary-btn" onClick={() => void handleNuance(language)} disabled={loadingTask !== null}>Retry</button>
+                    <Button className="secondary-btn" variant="outlined" onClick={() => void handleNuance(language)} disabled={loadingTask !== null}>Retry</Button>
                   </div>
                 )}
               </div>
@@ -884,23 +887,23 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       </div>
 
       <div className="review-mobile-tools" aria-label="Review panels">
-        <button type="button" onClick={() => setMobilePanel('queue')} aria-label="Open review queue">
-          <List size={18} aria-hidden="true" /> Queue
-        </button>
-        <button type="button" onClick={() => setMobilePanel('dictionary')} aria-label="Open dictionary search">
-          <SearchIcon size={18} aria-hidden="true" /> Dictionary
-        </button>
+        <Button onClick={() => setMobilePanel('queue')} aria-label="Open review queue" startIcon={<List size={18} aria-hidden="true" />}>
+          Queue
+        </Button>
+        <Button onClick={() => setMobilePanel('dictionary')} aria-label="Open dictionary search" startIcon={<SearchIcon size={18} aria-hidden="true" />}>
+          Dictionary
+        </Button>
       </div>
 
-      {mobilePanel && <button type="button" className="review-panel-backdrop" aria-label="Close panel" onClick={() => setMobilePanel(null)} />}
+      {mobilePanel && <Button className="review-panel-backdrop" aria-label="Close panel" onClick={() => setMobilePanel(null)} />}
 
       <div className="review-workspace">
         <aside className={`review-side-panel review-queue-panel${mobilePanel === 'queue' ? ' is-open' : ''}`} aria-label="Review queue">
           <div className="review-side-panel-header">
             <h2>Queue</h2>
-            <button type="button" className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close queue panel">
+            <IconButton className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close queue panel">
               <X size={18} aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
           <ReviewQueue words={reviewWords} currentIndex={currentIndex} />
         </aside>
@@ -912,8 +915,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             <span className="import-summary">{reviewWords.length} words · {alreadyKnownCount} already known</span>
           </div>
           <div className="review-toolbar-actions">
-            <button
-              type="button"
+            <IconButton
               className="review-undo-btn"
               onClick={() => void handleUndo()}
               disabled={!canUndo || undoing || saving || loadingTask !== null || englishLoading || Object.values(translationLoading).some(Boolean)}
@@ -921,16 +923,15 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               title="Undo last review action"
             >
               <Undo2 size={20} aria-hidden="true" />
-            </button>
-            <button className="skip-btn" onClick={onExit} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit</button>
+            </IconButton>
+            <Button className="skip-btn" onClick={onExit} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit</Button>
           </div>
         </div>
 
         <section className="review-main">
           <div className="review-word-row">
             <h1 className="word-display">{currentWord.word}</h1>
-            <button
-              type="button"
+            <IconButton
               className="tts-btn"
               onClick={() => void play(currentWord.word, 'zh')}
               disabled={loadingText !== null}
@@ -938,7 +939,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               title={loadingText === currentWord.word ? 'Loading audio' : 'Listen'}
             >
               {loadingText === currentWord.word ? '…' : <Volume2 size={20} aria-hidden="true" />}
-            </button>
+            </IconButton>
           </div>
           <div className="review-word-pronunciation">
             <PronunciationDetails key={`${currentIndex}:${currentWord.word}`} text={currentWord.word} dictionaryDb={db} />
@@ -948,12 +949,12 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
 
           {state === 'prompt' && (
             <div className="review-actions">
-              <button className="action-btn known" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null}>
+              <Button className="action-btn known" variant="contained" color="success" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null}>
                 I know this
-              </button>
-              <button className="action-btn lookup" onClick={() => void handleLookup()} disabled={saving || undoing || loadingTask !== null}>
+              </Button>
+              <Button className="action-btn lookup" variant="outlined" onClick={() => void handleLookup()} disabled={saving || undoing || loadingTask !== null}>
                 I don’t know this
-              </button>
+              </Button>
             </div>
           )}
 
@@ -977,21 +978,25 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                 ) : (
                   <div className="empty-definitions">
                     <p>{dictionaryMiss === false ? 'No Chinese definition found in the dictionary.' : 'No Chinese definitions available.'}</p>
-                    {error && <button className="secondary-btn" onClick={() => void handleLookup()}>Retry lookup</button>}
+                    {error && <Button className="secondary-btn" variant="outlined" onClick={() => void handleLookup()}>Retry lookup</Button>}
                   </div>
                 )}
                 {!loadingLookup && (targetChoices.length > 0 || dictionaryEnglishChoices.length === 0) && (
-                  <details className="reveal-details definition-fallback" onToggle={event => {
-                    if (event.currentTarget.open) void handleEnglishDefinitions()
-                  }}>
-                    <summary aria-label="Show English definitions" title="English definitions">
-                      <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">EN</span>
-                    </summary>
+                  <Accordion
+                    className="reveal-details definition-fallback"
+                    onChange={(_, expanded) => { if (expanded) void handleEnglishDefinitions() }}
+                    disableGutters
+                    elevation={0}
+                  >
+                    <AccordionSummary aria-label="Show English definitions" title="English definitions" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                      <span aria-hidden="true">EN</span>
+                    </AccordionSummary>
+                    <AccordionDetails>
                     {englishLoading && <p role="status">Looking up English definitions…</p>}
                     {englishError && (
                       <div className="empty-definitions">
                         <p role="alert">{englishError}</p>
-                        <button className="secondary-btn" onClick={() => void handleEnglishDefinitions()}>Retry</button>
+                        <Button className="secondary-btn" variant="outlined" onClick={() => void handleEnglishDefinitions()}>Retry</Button>
                       </div>
                     )}
                     {hasDictionaryDefinitions && englishChoices.length === 0 && (
@@ -1002,7 +1007,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                         {englishChoices.map(renderSenseChoice)}
                       </div>
                     )}
-                  </details>
+                    </AccordionDetails>
+                  </Accordion>
                 )}
               </section>
 
@@ -1011,21 +1017,20 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                 <div className="section-heading">
                   <h2>Examples</h2>
                   {generatedExamples.length > 0 && (
-                    <button
-                      type="button"
-                      className="definition-ai-btn"
+                    <Button
+                      className="definition-ai-btn" variant="outlined" size="small"
                       disabled={loadingExamples || saving || undoing}
                       onClick={() => void loadExamples(exampleDefinition, requestId.current, 'beginner')}
                     >
                       Generate simpler examples
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {loadingExamples && <p role="status">Generating simpler examples…</p>}
                 {exampleError && (
                   <div className="empty-definitions">
                     <p role="alert">{exampleError}</p>
-                    <button className="secondary-btn" onClick={() => void loadExamples(exampleDefinition, requestId.current)}>Retry examples</button>
+                    <Button className="secondary-btn" variant="outlined" onClick={() => void loadExamples(exampleDefinition, requestId.current)}>Retry examples</Button>
                   </div>
                 )}
                 {[customExample ?? { sentence: '', translation: '', source: 'user' as const }, ...generatedExamples].map((example, index) => (
@@ -1037,7 +1042,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                   >
                     <div className="example-text-row">
                       {example.source === 'user' ? (
-                        <input
+                        <TextField
                           className="example-text"
                           value={customExampleText}
                           onChange={event => {
@@ -1046,11 +1051,12 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                           }}
                           placeholder="Your example here"
                           aria-label="Your example here"
+                          variant="standard"
+                          fullWidth
                         />
                       ) : <p className="example-text" lang="zh-Hant">{example.sentence}</p>}
-                      <button
+                      <IconButton
                         className="example-choice"
-                        type="button"
                         disabled={!example.sentence || saving || undoing}
                         aria-pressed={Boolean(example.sentence && preferredExample === index)}
                         aria-label={`Select example ${index + 1}: ${example.sentence}`}
@@ -1058,43 +1064,46 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                         onClick={() => setPreferredExample(index)}
                       >
                         {example.sentence && preferredExample === index && <Check size={18} aria-hidden="true" />}
-                      </button>
-                      <button
+                      </IconButton>
+                      <IconButton
                         className="tts-btn"
                         onClick={() => void play(example.sentence, 'zh')}
                         disabled={!example.sentence || loadingText !== null}
                         aria-label={`Listen to example ${index + 1}`}
-                      >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</button>
+                      >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</IconButton>
                     </div>
                     <PronunciationDetails text={example.sentence} sentenceWord={currentWord.word} sentenceReadings={exampleReadings}>
-                      <details className="reveal-details translation-reveal" onToggle={event => {
-                        if (event.currentTarget.open) void handleTranslation(example.sentence)
-                      }}>
-                        <summary aria-label="Show English translation" title="English translation">
-                          <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">EN</span>
-                        </summary>
-                        <div className="reveal-content">
+                      <Accordion
+                        className="reveal-details translation-reveal"
+                        onChange={(_, expanded) => { if (expanded) void handleTranslation(example.sentence) }}
+                        disableGutters
+                        elevation={0}
+                      >
+                        <AccordionSummary aria-label="Show English translation" title="English translation" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                          <span aria-hidden="true">EN</span>
+                        </AccordionSummary>
+                        <AccordionDetails className="reveal-content">
                           {translationLoading[example.sentence] && <p role="status">Translating…</p>}
                           {translations[example.sentence] && <p>{translations[example.sentence]}</p>}
                           {translationErrors[example.sentence] && (
                             <div className="empty-definitions">
                               <p role="alert">{translationErrors[example.sentence]}</p>
-                              <button className="secondary-btn" onClick={() => void handleTranslation(example.sentence)}>Retry</button>
+                              <Button className="secondary-btn" variant="outlined" onClick={() => void handleTranslation(example.sentence)}>Retry</Button>
                             </div>
                           )}
-                        </div>
-                      </details>
+                        </AccordionDetails>
+                      </Accordion>
                     </PronunciationDetails>
                   </article>
                 ))}
               </section>
               <div className="generation-actions card-actions">
-                <button className="secondary-btn" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip & mark as known</button>
-                <button className="primary-btn" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || allExamples.length === 0 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
+                <Button className="secondary-btn" variant="outlined" onClick={() => void handleKnown()} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Skip & mark as known</Button>
+                <Button className="primary-btn" variant="contained" onClick={() => void handleAddCard()} disabled={saving || undoing || !selectedSenses.length || preferredExample === null || allExamples.length === 0 || loadingTask !== null || Object.values(translationLoading).some(Boolean) || loadingLookup}>
                   {saving ? 'Saving…' : 'Save card & next'}
-                </button>
+                </Button>
               </div>
-              <button className="remove-from-queue-btn" type="button" onClick={handleRemoveFromQueue} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Remove from queue</button>
+              <Button className="remove-from-queue-btn" size="small" onClick={handleRemoveFromQueue} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Remove from queue</Button>
             </div>
           )}
         </section>
@@ -1103,9 +1112,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         <aside className={`review-side-panel review-dictionary-panel${mobilePanel === 'dictionary' ? ' is-open' : ''}`} aria-label="Dictionary search panel">
           <div className="review-side-panel-header">
             <h2>Dictionary</h2>
-            <button type="button" className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close dictionary panel">
+            <IconButton className="review-panel-close" onClick={() => setMobilePanel(null)} aria-label="Close dictionary panel">
               <X size={18} aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
           <DictionarySidebar
             db={db}

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { Accordion, AccordionDetails, AccordionSummary, Button, ToggleButton, ToggleButtonGroup } from '@mui/material'
 import './GlyphPreview.css'
 
 interface GlyphPreviewProps {
@@ -293,9 +295,9 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
   return (
     <main className="glyph-lab">
       <header className="glyph-lab-header">
-        <button className="glyph-back" onClick={onBack}>
-          <span aria-hidden="true">←</span> Dictionary
-        </button>
+        <Button className="glyph-back" onClick={onBack} startIcon={<ArrowLeft size={16} aria-hidden="true" />}>
+          Dictionary
+        </Button>
         <p className="glyph-kicker">GLYPH / CARD STUDY</p>
         <h1>{sample.languageName} {templates.find(item => item.id === template)?.label}</h1>
         <p className="glyph-subtitle">Card design study · no Anki changes</p>
@@ -303,50 +305,46 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
 
       <div className="glyph-control-group glyph-template-group">
         <p className="glyph-control-label">CARD TEMPLATE</p>
-        <div className="glyph-controls" role="group" aria-label="Card template">
-          {templates.map(item => (
-            <button
-              key={item.id}
-              className={template === item.id ? 'is-selected' : ''}
-              aria-pressed={template === item.id}
-              onClick={() => selectTemplate(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <ToggleButtonGroup
+          className="glyph-controls"
+          exclusive
+          value={template}
+          onChange={(_, value: CardTemplate | null) => { if (value) selectTemplate(value) }}
+          aria-label="Card template"
+          size="small"
+        >
+          {templates.map(item => <ToggleButton key={item.id} value={item.id}>{item.label}</ToggleButton>)}
+        </ToggleButtonGroup>
       </div>
 
       <div className="glyph-control-row">
         <div className="glyph-control-group">
           <p className="glyph-control-label">LANGUAGE</p>
-          <div className="glyph-controls" role="group" aria-label="Card language">
-            {(['zh', 'ja'] as const).map(option => (
-              <button
-                key={option}
-                className={language === option ? 'is-selected' : ''}
-                aria-pressed={language === option}
-                onClick={() => selectLanguage(option)}
-              >
-                {option === 'zh' ? 'Chinese' : 'Japanese'}
-              </button>
-            ))}
-          </div>
+          <ToggleButtonGroup
+            className="glyph-controls"
+            exclusive
+            value={language}
+            onChange={(_, value: Language | null) => { if (value) selectLanguage(value) }}
+            aria-label="Card language"
+            size="small"
+          >
+            <ToggleButton value="zh">Chinese</ToggleButton>
+            <ToggleButton value="ja">Japanese</ToggleButton>
+          </ToggleButtonGroup>
         </div>
         <div className="glyph-control-group">
           <p className="glyph-control-label">CARD SIDE</p>
-          <div className="glyph-controls" role="group" aria-label="Card side">
-            {(['front', 'back'] as const).map(option => (
-              <button
-                key={option}
-                className={face === option ? 'is-selected' : ''}
-                aria-pressed={face === option}
-                onClick={() => setFace(option)}
-              >
-                {option === 'front' ? 'Front' : 'Back'}
-              </button>
-            ))}
-          </div>
+          <ToggleButtonGroup
+            className="glyph-controls"
+            exclusive
+            value={face}
+            onChange={(_, value: CardFace | null) => { if (value) setFace(value) }}
+            aria-label="Card side"
+            size="small"
+          >
+            <ToggleButton value="front">Front</ToggleButton>
+            <ToggleButton value="back">Back</ToggleButton>
+          </ToggleButtonGroup>
         </div>
       </div>
 
@@ -447,10 +445,10 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
                   ))}
                 </div>
                 <p className="glyph-note-short">{sample.fields.note_short}</p>
-                <details className="glyph-note-details">
-                  <summary>Full note</summary>
-                  <p>{sample.fields.note_full}</p>
-                </details>
+                <Accordion className="glyph-note-details" disableGutters elevation={0}>
+                  <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>Full note</AccordionSummary>
+                  <AccordionDetails><p>{sample.fields.note_full}</p></AccordionDetails>
+                </Accordion>
                 <p className="glyph-context">
                   <span className="glyph-section-label">CONTEXT</span>
                   <span>{sample.fields.context}</span>
@@ -470,18 +468,20 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
         This is a visual study of possible Glyph templates, not the current Anki templates.
       </p>
 
-      <details className="glyph-fields-panel" open>
-        <summary>Sample note data · {Object.keys(sample.fields).length} populated fields</summary>
-        <dl>
-          {Object.entries(sample.fields).map(([fieldName, value]) => (
-            <div className="glyph-field-row" key={fieldName}>
-              <dt>{fieldName}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="glyph-fields-disclaimer">Sound values are sample filenames; audio files are not included.</p>
-      </details>
+      <Accordion className="glyph-fields-panel" defaultExpanded disableGutters>
+        <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>Sample note data · {Object.keys(sample.fields).length} populated fields</AccordionSummary>
+        <AccordionDetails>
+          <dl>
+            {Object.entries(sample.fields).map(([fieldName, value]) => (
+              <div className="glyph-field-row" key={fieldName}>
+                <dt>{fieldName}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="glyph-fields-disclaimer">Sound values are sample filenames; audio files are not included.</p>
+        </AccordionDetails>
+      </Accordion>
     </main>
   )
 }

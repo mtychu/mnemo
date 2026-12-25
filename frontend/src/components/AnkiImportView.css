@@ -114,120 +114,12 @@
   line-height: 1.4;
 }
 
-.anki-import-content label {
-  display: block;
-  margin: 16px 0;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+.anki-import-content > .MuiFormControl-root {
+  margin: 12px 0;
 }
 
-.anki-import-content select {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  color: var(--text);
-  font-size: 1rem;
-}
-
-.anki-multi-select-control {
-  margin: 16px 0;
-}
-
-.anki-multi-select-label {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-}
-
-.anki-multi-select {
-  position: relative;
-}
-
-.anki-multi-select summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-elevated);
-  color: var(--text);
-  cursor: pointer;
-  list-style: none;
-}
-
-.anki-multi-select summary::-webkit-details-marker {
-  display: none;
-}
-
-.anki-multi-select[open] summary {
-  border-color: var(--accent);
-}
-
-.anki-multi-select-menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
-  max-height: 260px;
-  overflow-y: auto;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-elevated);
-  box-shadow: 0 12px 28px var(--shadow);
-}
-
-.anki-multi-select-menu button {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 38px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.85rem;
-  text-align: left;
-  cursor: pointer;
-}
-
-.anki-multi-select-menu button:hover,
-.anki-multi-select-menu button:focus-visible {
-  background: var(--accent-dim);
-}
-
-.anki-multi-select-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-}
-
-.anki-multi-select-summary {
-  margin: 5px 2px 0;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  line-height: 1.4;
+.anki-import-content > .MuiInputBase-root {
+  margin: 12px 0;
 }
 
 .anki-field-example {

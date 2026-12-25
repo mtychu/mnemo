@@ -413,11 +413,16 @@
   line-height: 1.5;
 }
 
-.glyph-note-details summary {
+.glyph-note-details .MuiAccordionSummary-root {
+  min-height: 36px;
+  padding: 0;
   color: var(--glyph-green);
-  cursor: pointer;
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.glyph-note-details .MuiAccordionDetails-root {
+  padding: 0;
 }
 
 .glyph-note-details p {
@@ -467,12 +472,15 @@
   color: var(--text);
 }
 
-.glyph-fields-panel > summary {
-  padding: 12px 16px;
+.glyph-fields-panel > .MuiAccordion-heading .MuiAccordionSummary-root {
+  padding: 0 16px;
   color: var(--text-h);
   font-size: 0.875rem;
   font-weight: 600;
-  cursor: pointer;
+}
+
+.glyph-fields-panel .MuiAccordionDetails-root {
+  padding: 0;
 }
 
 .glyph-fields-panel dl {

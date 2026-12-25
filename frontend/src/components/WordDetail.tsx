@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, ChevronRight, Volume2, X } from 'lucide-react'
+import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, Dialog, FormControlLabel, IconButton, Radio, TextField } from '@mui/material'
 import { addKnownWord, getKnownWordEntry, removeKnownWord, type DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { getEnrichment, type ExampleResponse } from '../api/enrichment'
@@ -25,8 +26,6 @@ interface WordDetailProps {
  */
 export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: WordDetailProps) {
   const { play, loadingText } = useSpeech()
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [lookupContext, setLookupContext] = useState(() => window.localStorage.getItem('mnemo-lookup-context') ?? userContext ?? '')
   const [displayPinyin, setDisplayPinyin] = useState(entry.p)
   const [generatedExamples, setGeneratedExamples] = useState<ExampleResponse[]>([])
@@ -55,37 +54,6 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   useEffect(() => {
     void getChinesePronunciation(entry.t, entry.p).then(reading => setDisplayPinyin(reading.pinyin)).catch(() => undefined)
   }, [entry.t, entry.p])
-
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null
-    closeButtonRef.current?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-        return
-      }
-      if (event.key !== 'Tab' || !dialogRef.current) return
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], summary, [tabindex]:not([tabindex="-1"])',
-      )].filter(element => element.offsetParent !== null)
-      if (!focusable.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-      previouslyFocused?.focus()
-    }
-  }, [onClose])
 
   // Only a card for this exact dictionary sense counts as an existing card.
   useEffect(() => {
@@ -283,24 +251,23 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   }
 
   return (
-    <div className="word-detail-overlay" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        className="word-detail"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="word-detail-title"
-        onClick={e => e.stopPropagation()}
-      >
-        <button ref={closeButtonRef} className="close-btn" onClick={onClose} aria-label="Close word details" title="Close">
+    <Dialog
+      open
+      onClose={onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="word-detail-title"
+      slotProps={{ paper: { className: 'word-detail' } }}
+    >
+        <IconButton className="close-btn" onClick={onClose} aria-label="Close word details" title="Close">
           <X size={20} aria-hidden="true" />
-        </button>
+        </IconButton>
         
         {/* Word header */}
         <div className="word-header">
           <div className="word-main">
             <span className="traditional" id="word-detail-title">{entry.t}</span>
-            <button className="tts-btn" onClick={handleSpeak} disabled={loadingText !== null} aria-busy={loadingText === entry.t} title={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`} aria-label={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`}>{loadingText === entry.t ? '…' : <Volume2 size={20} aria-hidden="true" />}</button>
+            <IconButton className="tts-btn" onClick={handleSpeak} disabled={loadingText !== null} aria-busy={loadingText === entry.t} title={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`} aria-label={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`}>{loadingText === entry.t ? '…' : <Volume2 size={20} aria-hidden="true" />}</IconButton>
           </div>
           {entry.t !== entry.s && (
             <div className="simplified">({entry.s})</div>
@@ -317,9 +284,9 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             </span>
           </div>
           {!knownEntry && (
-            <button type="button" onClick={() => void handleMarkKnown()} disabled={knownLoading || loading}>
+            <Button size="small" onClick={() => void handleMarkKnown()} disabled={knownLoading || loading}>
               {knownLoading ? 'Saving…' : 'Mark known'}
-            </button>
+            </Button>
           )}
         </section>
 
@@ -332,9 +299,9 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             ))}
           </ul>
           {entry.definitionLanguage !== 'zh' && !chineseDefinitions && (
-            <button type="button" className="definition-ai-btn" onClick={() => void handleChineseDefinitions()} disabled={definitionLoading}>
+            <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleChineseDefinitions()} disabled={definitionLoading}>
               {definitionLoading ? 'Looking up…' : 'Chinese definition'}
-            </button>
+            </Button>
           )}
           {definitionError && <p className="enrichment-error" role="alert">{definitionError}</p>}
           {chineseDefinitions && (
@@ -342,8 +309,8 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
               <legend>Chinese definition</legend>
               {chineseDefinitions.map((definition, index) => (
                 <label key={`${definition}-${index}`}>
-                  <input
-                    type="radio"
+                  <Radio
+                    size="small"
                     name="chinese-definition"
                     checked={selectedChineseDefinition === index}
                     onChange={() => setSelectedChineseDefinition(index)}
@@ -357,7 +324,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
 
         <section className="lookup-stage lookup-context-section">
           <h3>Context</h3>
-          <input
+          <TextField
             id="lookup-context"
             value={lookupContext}
             onChange={event => {
@@ -366,6 +333,8 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             }}
             placeholder="Where did you encounter this?"
             aria-label="Where did you encounter this?"
+            fullWidth
+            size="small"
           />
         </section>
 
@@ -373,13 +342,13 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           <div className="lookup-stage-heading">
             <h3>Examples</h3>
             <div className="lookup-example-generation-actions">
-              <button type="button" className="definition-ai-btn" onClick={() => void handleGenerateExamples()} disabled={loadingExamples}>
+              <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleGenerateExamples()} disabled={loadingExamples}>
                 {loadingExamples ? 'Generating…' : generatedExamples.length ? 'Regenerate examples' : 'Generate 2 examples'}
-              </button>
+              </Button>
               {generatedExamples.length > 0 && (
-                <button type="button" className="definition-ai-btn" onClick={() => void handleGenerateExamples('beginner')} disabled={loadingExamples}>
+                <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleGenerateExamples('beginner')} disabled={loadingExamples}>
                   Generate simpler examples
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -391,7 +360,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             >
               <div className="example-text-row">
                 {example.source === 'user' ? (
-                  <input
+                  <TextField
                     className="example-text"
                     value={customExampleText}
                     onChange={event => {
@@ -400,11 +369,12 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                     }}
                     placeholder="Your example here"
                     aria-label="Your example here"
+                    variant="standard"
+                    fullWidth
                   />
                 ) : <p className="example-text" lang="zh-Hant">{example.sentence}</p>}
-                <button
+                <IconButton
                   className="example-choice"
-                  type="button"
                   disabled={!example.sentence || loading}
                   aria-pressed={Boolean(example.sentence && preferredExample === index)}
                   aria-label={`Select example ${index + 1}: ${example.sentence || 'Your example'}`}
@@ -412,27 +382,30 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                   onClick={() => setPreferredExample(index)}
                 >
                   {example.sentence && preferredExample === index && <Check size={18} aria-hidden="true" />}
-                </button>
-                <button
+                </IconButton>
+                <IconButton
                   className="tts-btn"
                   type="button"
                   onClick={() => handleSpeakSentence(example.sentence)}
                   disabled={!example.sentence || loadingText !== null}
                   aria-label={`Listen to example ${index + 1}`}
-                >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</button>
+                >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</IconButton>
               </div>
               <PronunciationDetails text={example.sentence} sentenceWord={entry.t} sentenceReadings={[entry.p]}>
-                <details className="reveal-details translation-reveal" onToggle={event => {
-                  if (event.currentTarget.open && example.sentence) void handleTranslateExample(example.sentence)
-                }}>
-                  <summary aria-label="Show English translation" title="English translation">
-                    <ChevronRight size={16} aria-hidden="true" /><span aria-hidden="true">EN</span>
-                  </summary>
-                  <div className="reveal-content">
+                <Accordion
+                  className="reveal-details translation-reveal"
+                  onChange={(_, expanded) => { if (expanded && example.sentence) void handleTranslateExample(example.sentence) }}
+                  disableGutters
+                  elevation={0}
+                >
+                  <AccordionSummary aria-label="Show English translation" title="English translation" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                    <span aria-hidden="true">EN</span>
+                  </AccordionSummary>
+                  <AccordionDetails className="reveal-content">
                     {loadingTranslation === example.sentence && <p role="status">Translating…</p>}
                     {translations[example.sentence] && <p>{translations[example.sentence]}</p>}
-                  </div>
-                </details>
+                  </AccordionDetails>
+                </Accordion>
               </PronunciationDetails>
             </article>
           ))}
@@ -441,12 +414,12 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         <section className="lookup-stage">
           <div className="lookup-stage-heading"><h3>Nuance</h3></div>
           <div className="lookup-nuance-actions">
-            <button type="button" className="definition-ai-btn" onClick={() => void handleNuance('en')} disabled={loadingNuance !== null}>
+            <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('en')} disabled={loadingNuance !== null}>
               {loadingNuance === 'en' ? 'Loading…' : nuances.en ? 'English loaded' : 'English nuance'}
-            </button>
-            <button type="button" className="definition-ai-btn" onClick={() => void handleNuance('zh')} disabled={loadingNuance !== null}>
+            </Button>
+            <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('zh')} disabled={loadingNuance !== null}>
               {loadingNuance === 'zh' ? 'Loading…' : nuances.zh ? 'Chinese loaded' : 'Chinese nuance'}
-            </button>
+            </Button>
           </div>
           {nuances.en && <p>{nuances.en}</p>}
           {nuances.zh && <p lang="zh-Hant">{nuances.zh}</p>}
@@ -455,26 +428,25 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         {/* User notes */}
         <section className="lookup-stage notes-input-section">
           <div className="lookup-stage-heading"><h3>Notes</h3></div>
-          <textarea
+          <TextField
             className="notes-input"
             placeholder="Add your own notes..."
             value={userNotes}
             onChange={e => setUserNotes(e.target.value)}
-            rows={2}
+            multiline
+            minRows={2}
+            fullWidth
           />
         </section>
 
         {/* Add card button */}
         <div className="card-actions">
           {knownEntry && !cardAdded && !cardExists && (
-            <label className="mark-unlearned-option">
-              <input
-                type="checkbox"
-                checked={markWordFormUnlearned}
-                onChange={event => setMarkWordFormUnlearned(event.target.checked)}
-              />
-              Also mark this word form unlearned for future text imports
-            </label>
+            <FormControlLabel
+              className="mark-unlearned-option"
+              control={<Checkbox checked={markWordFormUnlearned} onChange={event => setMarkWordFormUnlearned(event.target.checked)} size="small" />}
+              label="Also mark this word form unlearned for future text imports"
+            />
           )}
           {cardError && <p className="enrichment-error" role="alert">{cardError}</p>}
           {cardAdded ? (
@@ -482,12 +454,11 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           ) : cardExists ? (
             <div className="card-exists-msg">Card already exists</div>
           ) : (
-            <button className="add-card-btn" onClick={handleAddCard} disabled={loading}>
+            <Button className="add-card-btn" variant="contained" onClick={handleAddCard} disabled={loading} fullWidth>
               {loading ? 'Saving…' : knownEntry ? 'Save card for this sense' : 'Save card draft'}
-            </button>
+            </Button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }

@@ -114,23 +114,16 @@
   font: inherit;
 }
 
-.text-analyzer textarea {
-  box-sizing: border-box;
+.text-analysis-input {
   width: 100%;
-  min-height: 156px;
-  resize: vertical;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  outline: none;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  line-height: 1.65;
 }
 
-.text-analyzer textarea:focus {
-  border-color: var(--accent);
+.text-analysis-input .MuiInputBase-root {
+  background: var(--bg);
+}
+
+.text-analysis-input textarea {
+  line-height: 1.65;
 }
 
 .text-analysis-item input {
@@ -368,16 +361,8 @@
   font-size: 0.75rem;
 }
 
-.known-vocabulary-heading input {
+.known-vocabulary-heading .MuiFormControl-root {
   width: min(220px, 48%);
-  height: 36px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.82rem;
 }
 
 .known-vocabulary-list {
@@ -501,7 +486,7 @@
     flex-direction: column;
   }
 
-  .known-vocabulary-heading input {
+  .known-vocabulary-heading .MuiFormControl-root {
     width: 100%;
   }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
+import { Button, FormControl, IconButton, InputLabel, MenuItem, Select, ToggleButton, ToggleButtonGroup } from '@mui/material'
 import { getAnkiFieldExample, getAnkiModelsForDeck, getAnkiOptions, previewAnkiImport, type AnkiImportMode, type AnkiModel, type AnkiPreview } from '../api/anki'
 import { isDictionaryWord } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
@@ -135,9 +136,9 @@ export function AnkiImportView({ db, onBack, onLearnedWords, onSuspendedWords }:
   return (
     <div className="anki-import-view">
       <header>
-        <button className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
+        <IconButton className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
         <h1>Import from Anki</h1>
       </header>
 
@@ -151,49 +152,56 @@ export function AnkiImportView({ db, onBack, onLearnedWords, onSuspendedWords }:
 
         {!loading && !error && (
           <>
-            <div className="anki-mode-toggle" role="group" aria-label="Anki card state">
-              <button
-                className={mode === 'learned' ? 'active' : ''}
-                onClick={() => { setMode('learned'); setPreview(null) }}
-              >
-                Learned cards
-              </button>
-              <button
-                className={mode === 'suspended' ? 'active' : ''}
-                onClick={() => { setMode('suspended'); setPreview(null) }}
-              >
-                Suspended cards
-              </button>
-            </div>
+            <ToggleButtonGroup
+              className="anki-mode-toggle"
+              exclusive
+              value={mode}
+              onChange={(_, value: AnkiImportMode | null) => {
+                if (value) {
+                  setMode(value)
+                  setPreview(null)
+                }
+              }}
+              aria-label="Anki card state"
+              fullWidth
+              size="small"
+            >
+              <ToggleButton value="learned">Learned cards</ToggleButton>
+              <ToggleButton value="suspended">Suspended cards</ToggleButton>
+            </ToggleButtonGroup>
             <p className="anki-mode-help">
               {mode === 'learned'
                 ? 'Imports the target vocabulary plus words from example sentences. Suspended cards are excluded.'
                 : 'Imports only the target vocabulary from suspended cards so mnemo can create fresh cards.'}
             </p>
 
-            <label>Deck
-              <select value={deck} onChange={event => setDeck(event.target.value)}>
-                {decks.map(option => <option key={option} value={option}>{option}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-import-deck-label">Deck</InputLabel>
+              <Select labelId="anki-import-deck-label" label="Deck" value={deck} onChange={event => setDeck(event.target.value)}>
+                {decks.map(option => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <label>Note type
-              <select value={modelName} onChange={event => setModelName(event.target.value)}>
-                {models.map(model => <option key={model.name} value={model.name}>{model.name}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-import-note-label">Note type</InputLabel>
+              <Select labelId="anki-import-note-label" label="Note type" value={modelName} onChange={event => setModelName(event.target.value)}>
+                {models.map(model => <MenuItem key={model.name} value={model.name}>{model.name}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <label>Vocabulary field
-              <select value={vocabField} onChange={event => setVocabField(event.target.value)}>
-                {selectedModel?.fields.map(field => <option key={field} value={field}>{field}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-import-vocab-label">Vocabulary field</InputLabel>
+              <Select labelId="anki-import-vocab-label" label="Vocabulary field" value={vocabField} onChange={event => setVocabField(event.target.value)}>
+                {selectedModel?.fields.map(field => <MenuItem key={field} value={field}>{field}</MenuItem>)}
+              </Select>
+            </FormControl>
 
-            <label>Example sentence field
-              <select value={sentenceField} onChange={event => setSentenceField(event.target.value)}>
-                {selectedModel?.fields.map(field => <option key={field} value={field}>{field}</option>)}
-              </select>
-            </label>
+            <FormControl fullWidth size="small">
+              <InputLabel id="anki-import-example-label">Example sentence field</InputLabel>
+              <Select labelId="anki-import-example-label" label="Example sentence field" value={sentenceField} onChange={event => setSentenceField(event.target.value)}>
+                {selectedModel?.fields.map(field => <MenuItem key={field} value={field}>{field}</MenuItem>)}
+              </Select>
+            </FormControl>
 
             {fieldExample && (
               <section className="anki-field-example">
@@ -209,9 +217,9 @@ export function AnkiImportView({ db, onBack, onLearnedWords, onSuspendedWords }:
               </section>
             )}
 
-            <button className="anki-preview-btn" onClick={handlePreview} disabled={working || !deck || !modelName}>
+            <Button className="anki-preview-btn" variant="contained" onClick={handlePreview} disabled={working || !deck || !modelName}>
               {working ? 'Working...' : `Preview ${mode === 'learned' ? 'learned' : 'suspended'} words`}
-            </button>
+            </Button>
 
             {preview && (
               <section className="anki-preview">
@@ -237,13 +245,13 @@ export function AnkiImportView({ db, onBack, onLearnedWords, onSuspendedWords }:
                     <span>Importing candidates...</span>
                   </div>
                 )}
-                <button className="anki-import-btn" onClick={handleImport} disabled={working || importing || preview.words.length === 0}>
+                <Button className="anki-import-btn" variant="contained" onClick={handleImport} disabled={working || importing || preview.words.length === 0}>
                   {importing
                     ? 'Importing...'
                     : mode === 'learned'
                       ? `Import ${preview.words.length} candidates`
                       : `Add ${preview.words.length} words to review queue`}
-                </button>
+                </Button>
               </section>
             )}
 

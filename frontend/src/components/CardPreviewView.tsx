@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import { getAnkiOptions } from '../api/anki'
 import { completeCardForSync, getAllCards, type Card, type CardSyncState } from '../db/cards'
@@ -172,16 +173,16 @@ export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
   return (
     <main className="card-sync-view">
       <header className="card-sync-header">
-        <button type="button" className="card-sync-back" onClick={onBack} aria-label="Back to search" title="Back">
+        <IconButton className="card-sync-back" onClick={onBack} aria-label="Back to search" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
         <div>
           <h1>Card preview</h1>
           <p>Inspect every ready draft before using the homepage sync action.</p>
         </div>
-        <button type="button" className="card-sync-refresh" onClick={() => void handleRefresh()} disabled={loading} aria-label="Refresh cards and decks" title="Refresh">
+        <IconButton className="card-sync-refresh" onClick={() => void handleRefresh()} disabled={loading} aria-label="Refresh cards and decks" title="Refresh">
           <RefreshCw size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
 
       <section className="card-sync-content">
@@ -190,15 +191,21 @@ export function CardPreviewView({ db, onBack }: CardPreviewViewProps) {
 
         {!loading && (
           <>
-            <label className="card-sync-deck-label">
-              Destination deck
-              <select value={deck} onChange={event => {
-                setDeck(event.target.value)
-                window.localStorage.setItem(DECK_STORAGE_KEY, event.target.value)
-              }} disabled={decks.length === 0}>
-                {decks.map(option => <option key={option} value={option}>{option}</option>)}
-              </select>
-            </label>
+            <FormControl className="card-sync-deck-label" fullWidth size="small">
+              <InputLabel id="card-preview-deck-label">Destination deck</InputLabel>
+              <Select
+                labelId="card-preview-deck-label"
+                label="Destination deck"
+                value={deck}
+                onChange={event => {
+                  setDeck(event.target.value)
+                  window.localStorage.setItem(DECK_STORAGE_KEY, event.target.value)
+                }}
+                disabled={decks.length === 0}
+              >
+                {decks.map(option => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+              </Select>
+            </FormControl>
 
             <div className="card-sync-list-heading">
               <div>

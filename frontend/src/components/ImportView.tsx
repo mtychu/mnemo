@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Database, FileUp, ListChecks } from 'lucide-react'
+import { Button, Checkbox, IconButton, Pagination, TextField } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import { importKnownWords, type KnownWord } from '../db/dictionary'
 import type { Card } from '../db/cards'
@@ -165,9 +166,9 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
   return (
     <div className="import-view">
       <header>
-        <button className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
+        <IconButton className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
-        </button>
+        </IconButton>
         <h1>Vocabulary</h1>
       </header>
 
@@ -179,28 +180,32 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             <h2 id="text-analyzer-title">Find new words in text</h2>
             <span>Lyrics, articles, subtitles, messages</span>
           </div>
-          <label className="text-analyzer-context">
-            <span>Context</span>
-            <input
-              value={pasteContext}
-              onChange={event => {
-                setPasteContext(event.target.value)
-                window.localStorage.setItem('mnemo-text-import-context', event.target.value)
-              }}
-              placeholder="Lyrics from 童話"
-            />
-          </label>
-          <textarea
+          <TextField
+            className="text-analyzer-context"
+            label="Context"
+            value={pasteContext}
+            onChange={event => {
+              setPasteContext(event.target.value)
+              window.localStorage.setItem('mnemo-text-import-context', event.target.value)
+            }}
+            placeholder="Lyrics from 童話"
+            fullWidth
+            size="small"
+          />
+          <TextField
+            className="text-analysis-input"
             value={pastedText}
             onChange={event => setPastedText(event.target.value)}
             placeholder="貼上中文文字…"
             aria-label="Chinese text to analyze"
-            rows={7}
+            multiline
+            minRows={7}
+            fullWidth
           />
           <div className="text-analyzer-actions">
-            <button type="button" className="import-btn" onClick={handleAnalyzeText} disabled={analyzing || !pastedText.trim()}>
+            <Button className="import-btn" variant="contained" onClick={handleAnalyzeText} disabled={analyzing || !pastedText.trim()}>
               {analyzing ? 'Analyzing…' : 'Analyze text'}
-            </button>
+            </Button>
             {analysis && <span>{analysis.words.length} shown · {analysis.alreadyKnown} already known</span>}
           </div>
           {analysisError && <p className="text-analyzer-error">{analysisError}</p>}
@@ -208,14 +213,14 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
           {analysis && analysis.words.length > 0 && (
             <div className="text-analysis-results">
               <div className="text-analysis-toolbar">
-                <button type="button" onClick={() => setSelectedTextWords(new Set(analysis.words.map(word => word.word)))}>Select all</button>
-                <button type="button" onClick={() => setSelectedTextWords(new Set())}>Clear</button>
+                <Button size="small" onClick={() => setSelectedTextWords(new Set(analysis.words.map(word => word.word)))}>Select all</Button>
+                <Button size="small" onClick={() => setSelectedTextWords(new Set())}>Clear</Button>
               </div>
               <div className="text-analysis-list">
                 {analysis.words.map(item => (
                   <label className="text-analysis-item" key={item.word}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      size="small"
                       checked={selectedTextWords.has(item.word)}
                       onChange={() => toggleTextWord(item.word)}
                     />
@@ -226,17 +231,17 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                 ))}
               </div>
               <div className="text-analysis-final-actions">
-                <button
-                  type="button"
+                <Button
                   className="secondary-text-action"
+                  variant="outlined"
                   disabled={selectedTextWords.size === 0}
                   onClick={() => void handleMarkSelectedKnown()}
                 >
                   Mark {selectedTextWords.size} known
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   className="import-btn review-text-btn"
+                  variant="contained"
                   disabled={selectedTextWords.size === 0}
                   onClick={() => onImport(analysis.words.filter(item => selectedTextWords.has(item.word)).map(item => ({
                     word: item.word,
@@ -245,7 +250,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                   })))}
                 >
                   Review {selectedTextWords.size} selected
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -262,18 +267,15 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
         />
 
         <div className="import-source-actions" aria-label="Other vocabulary sources">
-          <button type="button" onClick={() => fileInputRef.current?.click()}>
-            <FileUp size={16} aria-hidden="true" />
-            <span>Import word file</span>
-          </button>
-          <button type="button" onClick={onImportFromAnki}>
-            <ListChecks size={16} aria-hidden="true" />
-            <span>Import from Anki</span>
-          </button>
-          <button type="button" onClick={onBuildVocabularyFromAnki}>
-            <Database size={16} aria-hidden="true" />
-            <span>Build known vocabulary</span>
-          </button>
+          <Button variant="outlined" onClick={() => fileInputRef.current?.click()} startIcon={<FileUp size={16} aria-hidden="true" />}>
+            Import word file
+          </Button>
+          <Button variant="outlined" onClick={onImportFromAnki} startIcon={<ListChecks size={16} aria-hidden="true" />}>
+            Import from Anki
+          </Button>
+          <Button variant="outlined" onClick={onBuildVocabularyFromAnki} startIcon={<Database size={16} aria-hidden="true" />}>
+            Build known vocabulary
+          </Button>
         </div>
 
         <div className="format-help">
@@ -299,12 +301,12 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
           style={{ display: 'none' }}
         />
 
-        <button
+        <Button
           className="backup-import-btn"
           onClick={() => knownWordsInputRef.current?.click()}
         >
           Import backup
-        </button>
+        </Button>
 
         <section className="known-vocabulary">
           <div className="known-vocabulary-heading">
@@ -312,12 +314,13 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
               <h2>Known words</h2>
               <p>{knownWords.length.toLocaleString()} total · showing {visibleKnownWords.length.toLocaleString()} matching</p>
             </div>
-            <input
+            <TextField
               type="search"
               value={knownQuery}
               onChange={event => setKnownQuery(event.target.value)}
               placeholder="Search known words"
               aria-label="Search known words"
+              size="small"
             />
           </div>
           <div className="known-vocabulary-list">
@@ -335,11 +338,15 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             {visibleKnownWords.length === 0 && <p className="known-vocabulary-empty">{knownQuery ? 'No matching known words.' : 'No known words yet.'}</p>}
           </div>
           {knownPageCount > 1 && (
-            <nav className="known-vocabulary-pagination" aria-label="Known words pages">
-              <button type="button" onClick={() => setKnownPage(previous => Math.max(1, previous - 1))} disabled={safeKnownPage === 1}>Previous</button>
-              <span>Page {safeKnownPage} of {knownPageCount}</span>
-              <button type="button" onClick={() => setKnownPage(previous => Math.min(knownPageCount, previous + 1))} disabled={safeKnownPage === knownPageCount}>Next</button>
-            </nav>
+            <Pagination
+              className="known-vocabulary-pagination"
+              count={knownPageCount}
+              page={safeKnownPage}
+              onChange={(_, page) => setKnownPage(page)}
+              size="small"
+              color="primary"
+              aria-label="Known words pages"
+            />
           )}
         </section>
       </div>
