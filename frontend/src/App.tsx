@@ -300,7 +300,7 @@ function AppContent({ view, setView }: AppContentProps) {
             window.alert('All selected suspended words are already in your vocabulary.')
             return
           }
-          const queue = await mergeReviewQueue(activeDb, unknownWords, words.length - unknownWords.length)
+          const queue = await mergeReviewQueue(activeDb, unknownWords.map(word => ({ ...word, importOrigin: 'anki' as const })), words.length - unknownWords.length)
           setImportedWords(queue.words)
           setReviewCurrentIndex(queue.currentIndex)
           setAlreadyKnownImportCount(queue.alreadyKnownCount ?? 0)

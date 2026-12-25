@@ -17,8 +17,13 @@ directions.
 1. Start the React app.
 2. Use **Import** and select a CSV with one vocabulary item per row.
 3. Optionally put context in the second column.
-4. Words already in the browser's known-word store are filtered out.
-5. Review unfamiliar words one at a time.
+4. Words already in the browser's known-word store are filtered out. Each CSV
+  row remains one queue item; mnemo does not split imported vocabulary or
+  expressions automatically.
+5. Review unfamiliar words one at a time. For a multi-character file-imported
+  row, **Show component words** offers dictionary-valid pieces as an optional
+  selection. Only chosen pieces are appended to the queue; the original entry
+  remains intact.
 6. Look up the word and select all matching meanings. Chinese definitions are
   shown first when available; expand `EN` for English definitions when needed.
   English-only dictionary results are shown directly. The first example is

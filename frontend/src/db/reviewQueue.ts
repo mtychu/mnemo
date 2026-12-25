@@ -4,6 +4,7 @@ export interface ReviewQueueWord {
   word: string
   context: string
   exampleSentence?: string
+  importOrigin?: 'file' | 'component' | 'anki' | 'text-analysis'
 }
 
 export interface ReviewQueueSnapshot {
@@ -70,12 +71,13 @@ export async function mergeReviewQueue(
       ...previous,
       context: previous.context || item.context,
       exampleSentence: previous.exampleSentence || item.exampleSentence,
+      importOrigin: previous.importOrigin || item.importOrigin,
     }
   }
   const snapshot = {
     words,
     currentIndex: Math.min(existing.currentIndex, Math.max(0, words.length - 1)),
-    alreadyKnownCount: (existing.alreadyKnownCount ?? 0) + incomingAlreadyKnownCount,
+    alreadyKnownCount: incomingAlreadyKnownCount,
   }
   await saveReviewQueue(db, snapshot)
   return snapshot

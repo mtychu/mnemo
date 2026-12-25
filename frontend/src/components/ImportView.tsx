@@ -11,6 +11,7 @@ interface ImportedWord {
   word: string
   context: string
   exampleSentence?: string
+  importOrigin?: 'file' | 'component' | 'anki' | 'text-analysis'
 }
 
 interface ImportViewProps {
@@ -154,12 +155,13 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
         const parts = line.split(',').map(p => p.trim().replace(/^["']|["']$/g, ''))
         return {
           word: parts[0] || '',
-          context: parts[1] || ''
+          context: parts[1] || '',
+          importOrigin: 'file' as const,
         }
       }).filter(w => w.word)
     } else {
       // Plain text: one word per line
-      return lines.map(word => ({ word, context: '' }))
+      return lines.map(word => ({ word, context: '', importOrigin: 'file' as const }))
     }
   }
 
@@ -247,6 +249,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                     word: item.word,
                     context: pasteContext.trim(),
                     exampleSentence: item.exampleSentence,
+                    importOrigin: 'text-analysis' as const,
                   })))}
                 >
                   Review {selectedTextWords.size} selected

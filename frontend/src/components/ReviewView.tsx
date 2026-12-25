@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { Check, ChevronRight, List, Plus, Search as SearchIcon, Undo2, Volume2, X } from 'lucide-react'
-import { Accordion, AccordionDetails, AccordionSummary, Button, IconButton, TextField } from '@mui/material'
-import { lookupWithVariants, search } from '../db/dictionary'
+import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, FormControlLabel, IconButton, TextField } from '@mui/material'
+import { isDictionaryWord, isWordKnown, lookupWithVariants, search } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './ImportView'
 import { getEnrichment, type ContentLanguage, type EnrichmentTask, type ExampleResponse } from '../api/enrichment'
 import { getChinesePronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
 import { getChineseFrequencyRank } from '../api/frequency'
+import { tokenizeChinese } from '../api/anki'
 import { useSpeech } from '../api/useSpeech'
 import { createCardFromEntry, getCardByWord, saveCardWithUndo } from '../db/cards'
 import { markKnownForReview, markSelectedExampleWordsKnown, restoreReviewChange, type ReviewChange } from '../db/reviewUndo'
@@ -32,6 +33,8 @@ type NuanceOpen = Record<ContentLanguage, boolean>
 interface ReviewSnapshot {
   index: number
   words: ImportedWord[]
+  componentSuggestions: string[] | null
+  selectedComponents: Set<string>
   state: ReviewState
   results: DictEntry[]
   senseChoices: SenseChoice[]
@@ -283,6 +286,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   const [saving, setSaving] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [canUndo, setCanUndo] = useState(false)
+  const [componentSuggestions, setComponentSuggestions] = useState<string[] | null>(null)
+  const [selectedComponents, setSelectedComponents] = useState<Set<string>>(new Set())
+  const [loadingComponents, setLoadingComponents] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null)
   const requestId = useRef(0)
@@ -350,12 +356,17 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     setNuanceOpen({ en: false, zh: false })
     setNuanceErrors({ en: null, zh: null })
     setNuanceLoading(null)
+    setComponentSuggestions(null)
+    setSelectedComponents(new Set())
+    setLoadingComponents(false)
     setError(null)
   }
 
   const captureSnapshot = (): ReviewSnapshot => ({
     index: currentIndex,
     words: [...reviewWords],
+    componentSuggestions,
+    selectedComponents: new Set(selectedComponents),
     state,
     results,
     senseChoices,
@@ -397,6 +408,8 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       setCanUndo(history.current.length > 0)
       const previous = step.snapshot
       setReviewWords(previous.words)
+      setComponentSuggestions(previous.componentSuggestions)
+      setSelectedComponents(new Set(previous.selectedComponents))
       setCurrentIndex(previous.index)
       setState(previous.state)
       setResults(previous.results)
@@ -726,6 +739,40 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     }
   }
 
+  const handleShowComponents = async () => {
+    if (loadingComponents) return
+    setLoadingComponents(true)
+    setError(null)
+    try {
+      const queued = new Set(reviewWords.map(item => item.word))
+      const candidates = [...new Set(tokenizeChinese(currentWord.word))]
+        .filter(word => word !== currentWord.word && !queued.has(word))
+      const valid = (await Promise.all(candidates.map(async word =>
+        await isDictionaryWord(db, word) && !await isWordKnown(db, word) ? word : null,
+      ))).filter((word): word is string => Boolean(word))
+      setComponentSuggestions(valid)
+      setSelectedComponents(new Set())
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not find component words.')
+    } finally {
+      setLoadingComponents(false)
+    }
+  }
+
+  const handleAddComponents = () => {
+    if (selectedComponents.size === 0) return
+    rememberAction(captureSnapshot())
+    const additions = [...selectedComponents].map(word => ({
+      word,
+      context: currentWord.context,
+      exampleSentence: currentWord.exampleSentence,
+      importOrigin: 'component' as const,
+    }))
+    setReviewWords(previous => [...previous, ...additions])
+    setComponentSuggestions(previous => previous?.filter(word => !selectedComponents.has(word)) ?? previous)
+    setSelectedComponents(new Set())
+  }
+
   const handleRemoveFromQueue = () => {
     const snapshot = captureSnapshot()
     rememberAction(snapshot)
@@ -912,7 +959,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         <div className="review-toolbar">
           <div>
             <span className="counter">{currentIndex + 1} / {reviewWords.length}</span>
-            <span className="import-summary">{reviewWords.length} words · {alreadyKnownCount} already known</span>
+            <span className="import-summary">{reviewWords.length} word{reviewWords.length === 1 ? '' : 's'} · {alreadyKnownCount} from latest import already known</span>
           </div>
           <div className="review-toolbar-actions">
             <IconButton
@@ -945,6 +992,45 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             <PronunciationDetails key={`${currentIndex}:${currentWord.word}`} text={currentWord.word} dictionaryDb={db} />
           </div>
           {currentWord.context && <p className="word-context" lang={/\p{Script=Han}/u.test(currentWord.context) ? 'zh-Hant' : undefined}>{currentWord.context}</p>}
+          {currentWord.importOrigin === 'file' && [...currentWord.word].length > 1 && (
+            <section className="imported-components" aria-label="Optional component words">
+              <div>
+                <strong>Keep this entry as one expression?</strong>
+                <span>Or inspect dictionary words contained in it.</span>
+              </div>
+              {componentSuggestions === null ? (
+                <Button size="small" onClick={() => void handleShowComponents()} disabled={loadingComponents}>
+                  {loadingComponents ? 'Checking…' : 'Show component words'}
+                </Button>
+              ) : componentSuggestions.length > 0 ? (
+                <div className="imported-component-list">
+                  {componentSuggestions.map(word => (
+                    <FormControlLabel
+                      key={word}
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={selectedComponents.has(word)}
+                          onChange={(_, checked) => setSelectedComponents(previous => {
+                            const next = new Set(previous)
+                            if (checked) next.add(word)
+                            else next.delete(word)
+                            return next
+                          })}
+                        />
+                      }
+                      label={word}
+                    />
+                  ))}
+                  <Button size="small" variant="outlined" onClick={handleAddComponents} disabled={selectedComponents.size === 0}>
+                    Add {selectedComponents.size} to queue
+                  </Button>
+                </div>
+              ) : (
+                <span className="imported-components-empty">No additional unknown dictionary words found.</span>
+              )}
+            </section>
+          )}
           {error && <p className="enrichment-error" role="alert">{error}</p>}
 
           {state === 'prompt' && (
