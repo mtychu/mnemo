@@ -97,7 +97,7 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
   const handlePreview = async () => {
     if (!activeDecks.length || !modelName || !vocabField) return
     if (cardState === 'suspended') {
-      setError('Suspended cards are learning candidates, not known vocabulary. Use “Queue suspended cards from Anki” from the Vocabulary page instead.')
+      setError('Suspended cards are learning candidates, not known vocabulary. Use “Import from Anki” and choose Suspended cards instead.')
       return
     }
     setWorking(true)
@@ -174,7 +174,7 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
 
   const handleImport = async () => {
     if (cardState === 'suspended') {
-      setError('Suspended cards cannot be added to known vocabulary. Queue them for review instead.')
+      setError('Suspended cards cannot be added to known vocabulary. Use “Import from Anki” to review them instead.')
       return
     }
     const words = [...selectedWords]
