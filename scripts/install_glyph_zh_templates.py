@@ -111,16 +111,22 @@ CSS = """@font-face {
 .mnemo-glyph-card * { box-sizing: border-box; }
 .mnemo-topline,
 .mnemo-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   font-family: var(--mono, monospace);
-  font-size: 0.75rem;
+  font-size: 0.88rem;
   font-weight: 700;
   letter-spacing: 0.07em;
-  opacity: 0.72;
+  opacity: 0.82;
 }
+.mnemo-topline > :first-child,
+.mnemo-footer > :first-child { justify-self: start; }
+.mnemo-topline > :nth-child(2),
+.mnemo-footer > :nth-child(2) { justify-self: center; text-align: center; }
+.mnemo-topline > :last-child,
+.mnemo-footer > :last-child { justify-self: end; text-align: right; }
 .mnemo-front-content {
   display: flex;
   min-height: 300px;
@@ -133,7 +139,7 @@ CSS = """@font-face {
 .mnemo-section-label {
   display: block;
   font-family: var(--mono, monospace);
-  font-size: 0.75rem;
+  font-size: 0.86rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   opacity: 0.72;
@@ -175,7 +181,7 @@ CSS = """@font-face {
 .mnemo-definitions p,
 .mnemo-examples p,
 .mnemo-details p,
-.mnemo-context p { margin: 5px 0 0; font-size: 1.05rem; line-height: 1.55; }
+.mnemo-context p { margin: 5px 0 0; font-size: 1.12rem; line-height: 1.55; }
 .mnemo-examples { display: grid; gap: 10px; margin-top: 18px; }
 .mnemo-sentence,
 .mnemo-example {
@@ -193,12 +199,13 @@ CSS = """@font-face {
 .mnemo-context { margin-top: 14px; }
 .mnemo-details summary {
   font-family: var(--mono, monospace);
-  font-size: 0.75rem;
+  font-size: 0.86rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   opacity: 0.72;
 }
 .mnemo-footer { margin-top: 14px; padding-top: 13px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.mnemo-details p { font-family: var(--sans, sans-serif); }
 @media (max-width: 520px) {
   .mnemo-glyph-card { padding: 18px 16px 14px; }
   .mnemo-expression { font-size: 3rem; }

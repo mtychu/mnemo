@@ -34,7 +34,7 @@ function DraftCardPreview({ card }: { card: Card }) {
       : []
   const targetDefinitions = card.targetDefinitions?.length ? card.targetDefinitions : card.definitions
   const sourceDefinitions = card.sourceDefinitions ?? []
-  const nuance = card.nuanceTranslations?.zh || card.nuanceTranslations?.en || card.nuance
+  const nuance = card.nuanceTranslations?.en || card.nuanceTranslations?.zh || card.nuance
 
   return (
     <div className="card-sync-preview">
@@ -97,8 +97,9 @@ function DraftCardPreview({ card }: { card: Card }) {
           ))}
         </div>
       )}
-      {nuance && <p className="card-sync-preview-note">{nuance}</p>}
-      {card.context && <p className="card-sync-preview-context"><span>Context</span>{card.context}</p>}
+      {nuance && <section className="card-sync-preview-note"><span>Nuance</span><p>{nuance}</p></section>}
+      {card.userNotes && <section className="card-sync-preview-context"><span>Notes</span><p>{card.userNotes}</p></section>}
+      {card.context && <section className="card-sync-preview-context"><span>Context</span><p>{card.context}</p></section>}
     </div>
   )
 }

@@ -339,7 +339,8 @@
 
 .card-sync-preview-definitions span,
 .card-sync-preview-examples span,
-.card-sync-preview-context span {
+.card-sync-preview-note > span,
+.card-sync-preview-context > span {
   display: block;
   color: var(--text-muted);
   font-size: 0.67rem;
@@ -349,11 +350,11 @@
 
 .card-sync-preview-definitions p,
 .card-sync-preview-examples p,
-.card-sync-preview-note,
-.card-sync-preview-context {
+.card-sync-preview-note p,
+.card-sync-preview-context p {
   margin: 5px 0 0;
   color: var(--text);
-  font-size: 0.88rem;
+  font-size: 0.95rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }

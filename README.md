@@ -88,7 +88,7 @@ running. The default command is a non-destructive dry run. Apply mode:
 - uses AI for missing definitions/POS and always regenerates the new examples;
 - keeps an existing Example 1 as Example 2 when it is shorter than 20 characters;
 - regenerates both examples when the existing sentence is 20 characters or longer;
-- leaves nuance/`note_short` blank and carries the old Notes field into `note_full`;
+- leaves migrated notes eligible for a separate English nuance backfill in `note_short` and carries the old Notes field into `note_full`;
 - regenerates vocabulary and first-example MP3 audio for every migrated note;
 - adds `mnemo-migrated-chinese-sentence` to preserved tags;
 - aborts and rolls the individual note back if its review schedule changes.

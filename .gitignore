@@ -30,6 +30,7 @@ examples/
 # Local Anki example-rotation bookkeeping
 data/example_rotation_state.json
 data/chinese-sentence-to-glyph-*.json
+data/glyph-zh-nuance-backfill-*.json
 
 # macOS
 .DS_Store
