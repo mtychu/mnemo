@@ -67,6 +67,38 @@ For Chinese, the default scope selects all decks and prefers the
 fields. Sentence-derived words are only included when they exist in the local
 Chinese dictionary.
 
+### Chinese Sentence to glyph-zh migration
+
+The migration script changes existing `Chinese Sentence` notes to `glyph-zh` in
+place, rather than creating replacement notes. This preserves the card IDs and
+Anki scheduling history. It always records a dry-run report before a full apply
+is attempted, and apply mode verifies card ID, interval, due date, repetitions,
+lapses, ease factor, queue, type, and learning state after each conversion.
+
+```bash
+python3 scripts/migrate_chinese_sentence_to_glyph.py
+python3 scripts/migrate_chinese_sentence_to_glyph.py --apply
+```
+
+Run the command from the project root while Anki and the local Python service are
+running. The default command is a non-destructive dry run. Apply mode:
+
+- uses the existing `Chinese Sentence` vocabulary, pronunciation, and definitions
+  where present, then fills gaps from CC-CEDICT, MOE, and Wiktionary;
+- uses AI for missing definitions/POS and always regenerates the new examples;
+- keeps an existing Example 1 as Example 2 when it is shorter than 20 characters;
+- regenerates both examples when the existing sentence is 20 characters or longer;
+- leaves nuance/`note_short` blank and carries the old Notes field into `note_full`;
+- regenerates vocabulary and first-example MP3 audio for every migrated note;
+- adds `mnemo-migrated-chinese-sentence` to preserved tags;
+- aborts and rolls the individual note back if its review schedule changes.
+
+The report is written to `data/chinese-sentence-to-glyph-report.json` by default.
+It is updated after every note, and rerunning apply resumes because successfully
+converted notes no longer match the source note type. Use `--limit N` to migrate a
+small measured batch first. `--workers N` controls concurrent AI/TTS preparation;
+Anki conversion itself remains serial so card-history verification is deterministic.
+
 ### Anki review import
 
 The separate suspended-card Anki page supports one deck and note type at a time:
