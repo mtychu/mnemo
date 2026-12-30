@@ -26,6 +26,8 @@ interface GlyphNoteFields {
   index: string
   vocab: string
   vocab_reading: string
+  vocab_simplified: string
+  vocab_zhuyin: string
   source_language_definition: string
   target_language_definition: string
   part_of_speech: string
@@ -36,10 +38,36 @@ interface GlyphNoteFields {
   example_sentence_translation_2: string
   example_sentence_3: string
   example_sentence_translation_3: string
+  example_sentence_pinyin: string
+  example_sentence_zhuyin: string
+  example_sentence_pinyin_2: string
+  example_sentence_zhuyin_2: string
+  example_sentence_pinyin_3: string
+  example_sentence_zhuyin_3: string
+  example_sentence_4: string
+  example_sentence_translation_4: string
+  example_sentence_pinyin_4: string
+  example_sentence_zhuyin_4: string
+  example_audio_4: string
+  example_sentence_5: string
+  example_sentence_translation_5: string
+  example_sentence_pinyin_5: string
+  example_sentence_zhuyin_5: string
+  example_audio_5: string
+  example_sentence_6: string
+  example_sentence_translation_6: string
+  example_sentence_pinyin_6: string
+  example_sentence_zhuyin_6: string
+  example_audio_6: string
   vocab_audio: string
   example_audio: string
+  example_audio_2: string
+  example_audio_3: string
   note_short: string
   note_full: string
+  nuance_target: string
+  nuance_source_language: string
+  nuance_target_language: string
   cloze_before: string
   cloze_inside: string
   cloze_after: string
@@ -57,7 +85,7 @@ interface CardSample {
   htmlLanguage: string
   fields: GlyphNoteFields
   expressionParts: ReadingPart[]
-  examples: [ExampleSample, ExampleSample, ExampleSample]
+  examples: [ExampleSample, ExampleSample, ExampleSample, ExampleSample, ExampleSample, ExampleSample]
   alternateExpression?: string
   readingLabel: string
   readingPresentation: ReadingPresentation
@@ -83,6 +111,8 @@ const samples: Record<Language, CardSample> = {
       index: '01',
       vocab: '便宜',
       vocab_reading: 'piányi',
+      vocab_simplified: 'N/A',
+      vocab_zhuyin: 'ㄆㄧㄢˊ ㄧ˙',
       source_language_definition: 'inexpensive; cheap',
       target_language_definition: '價格低；不貴',
       part_of_speech: '形容詞',
@@ -93,10 +123,36 @@ const samples: Record<Language, CardSample> = {
       example_sentence_translation_2: 'This coffee shop has very reasonable prices.',
       example_sentence_3: '這裡的東西不貴，品質也很好。',
       example_sentence_translation_3: 'Things here are not expensive, and the quality is good too.',
+      example_sentence_pinyin: 'Zhè jiā diàn de kā fēi hěn piányi.',
+      example_sentence_zhuyin: 'ㄓㄜˋ ㄐㄧㄚ ㄉㄧㄢˋ ㄉㄜ ˙ㄎㄚ ㄈㄟ ㄏㄣˇ ㄆㄧㄢˊ ㄧ˙',
+      example_sentence_pinyin_2: 'Zhè jiā kā fēi diàn de jià gé hěn shí huì.',
+      example_sentence_zhuyin_2: 'ㄓㄜˋ ㄐㄧㄚ ㄎㄚ ㄈㄟ ㄉㄧㄢˋ ㄉㄜ ㄐㄧㄚˋ ㄍㄜˊ ㄏㄣˇ ㄕˊ ㄏㄨㄟˋ',
+      example_sentence_pinyin_3: 'Zhè lǐ de dōng xī bú guì, pǐn zhí yě hěn hǎo.',
+      example_sentence_zhuyin_3: 'ㄓㄜˋ ㄌㄧˇ ㄉㄜ ㄉㄨㄥ ㄒㄧ ㄅㄨˊ ㄍㄨㄟˋ ㄆㄧㄣˇ ㄓˊ ㄧㄝˇ ㄏㄣˇ ㄏㄠˇ',
+      example_sentence_4: '這個價錢算便宜，先買一小包試試。',
+      example_sentence_translation_4: 'That price is inexpensive; buy a small pack to try first.',
+      example_sentence_pinyin_4: 'Zhè ge jià qián suàn piányi, xiān mǎi yì xiǎo bāo shì shi.',
+      example_sentence_zhuyin_4: 'ㄓㄜˋ ㄍㄜ ㄐㄧㄚˋ ㄑㄧㄢˊ ㄙㄨㄢˋ ㄆㄧㄢˊ ㄧ˙， ㄒㄧㄢ ㄇㄞˇ ㄧˋ ㄒㄧㄠˇ ㄅㄠ ㄕˋ ㄕ˙',
+      example_audio_4: 'N/A',
+      example_sentence_5: '便宜的東西不一定划算，要看耐不耐用。',
+      example_sentence_translation_5: 'Cheap things are not always good value; durability matters.',
+      example_sentence_pinyin_5: 'Piányi de dōng xi bù yí dìng huá suàn, yào kàn nài bú nài yòng.',
+      example_sentence_zhuyin_5: 'ㄆㄧㄢˊ ㄧ˙ ㄉㄜ ˙ㄉㄨㄥ ㄒㄧ ㄅㄨˊ ㄧˊ ㄉㄧㄥˋ ㄏㄨㄚˊ ㄙㄨㄢˋ， ㄧㄠˋ ㄎㄢˋ ㄋㄞˋ ㄅㄨˊ ㄋㄞˋ ㄩㄥˋ',
+      example_audio_5: 'N/A',
+      example_sentence_6: '我只挑便宜但可信的店家。',
+      example_sentence_translation_6: 'I only choose shops that are inexpensive but trustworthy.',
+      example_sentence_pinyin_6: 'Wǒ zhǐ tiāo piányi dàn kě xìn de diàn jiā.',
+      example_sentence_zhuyin_6: 'ㄨㄛˇ ㄓˇ ㄊㄧㄠ ㄆㄧㄢˊ ㄧ˙ ㄉㄢˋ ㄎㄜˇ ㄒㄧㄣˋ ㄉㄜ ㄉㄧㄢˋ ㄐㄧㄚ',
+      example_audio_6: 'N/A',
       vocab_audio: '[sound:zh-bianyi.mp3]',
       example_audio: '[sound:zh-bianyi-example.mp3]',
+      example_audio_2: 'N/A',
+      example_audio_3: 'N/A',
       note_short: 'Often used for prices; it can sound blunt when describing people.',
-      note_full: '便宜 describes a low price. 實惠 is often more positive and suggests good value for the price. Use 不貴 for a softer, conversational way to say something is not expensive.',
+      note_full: 'Compare 實惠 for a more positive sense of value and 不貴 for softer everyday phrasing.',
+      nuance_target: '便宜多用來形容價格；用在人身上時，語氣可能顯得直接或失禮。',
+      nuance_source_language: 'EN',
+      nuance_target_language: 'ZH',
       cloze_before: '這家咖啡店的價格很',
       cloze_inside: '實惠',
       cloze_after: '。',
@@ -145,6 +201,18 @@ const samples: Record<Language, CardSample> = {
         ],
         translation: 'Things here are not expensive, and the quality is good too.',
       },
+      {
+        parts: [{ text: '這個價錢算便宜，先買一小包試試。' }],
+        translation: 'That price is inexpensive; buy a small pack to try first.',
+      },
+      {
+        parts: [{ text: '便宜的東西不一定划算，要看耐不耐用。' }],
+        translation: 'Cheap things are not always good value; durability matters.',
+      },
+      {
+        parts: [{ text: '我只挑便宜但可信的店家。' }],
+        translation: 'I only choose shops that are inexpensive but trustworthy.',
+      },
     ],
     alternateExpression: '便宜',
     readingLabel: 'PINYIN',
@@ -186,6 +254,8 @@ const samples: Record<Language, CardSample> = {
       index: '01',
       vocab: '安い',
       vocab_reading: 'やすい',
+      vocab_simplified: 'N/A',
+      vocab_zhuyin: 'N/A',
       source_language_definition: 'inexpensive; cheap',
       target_language_definition: '値段が低いこと。',
       part_of_speech: 'い形容詞',
@@ -196,10 +266,36 @@ const samples: Record<Language, CardSample> = {
       example_sentence_translation_2: 'This shop has reasonable prices.',
       example_sentence_3: 'このカフェは安くて、雰囲気もいいです。',
       example_sentence_translation_3: 'This cafe is inexpensive and has a nice atmosphere.',
+      example_sentence_pinyin: 'N/A',
+      example_sentence_zhuyin: 'N/A',
+      example_sentence_pinyin_2: 'N/A',
+      example_sentence_zhuyin_2: 'N/A',
+      example_sentence_pinyin_3: 'N/A',
+      example_sentence_zhuyin_3: 'N/A',
+      example_sentence_4: 'N/A',
+      example_sentence_translation_4: 'N/A',
+      example_sentence_pinyin_4: 'N/A',
+      example_sentence_zhuyin_4: 'N/A',
+      example_audio_4: 'N/A',
+      example_sentence_5: 'N/A',
+      example_sentence_translation_5: 'N/A',
+      example_sentence_pinyin_5: 'N/A',
+      example_sentence_zhuyin_5: 'N/A',
+      example_audio_5: 'N/A',
+      example_sentence_6: 'N/A',
+      example_sentence_translation_6: 'N/A',
+      example_sentence_pinyin_6: 'N/A',
+      example_sentence_zhuyin_6: 'N/A',
+      example_audio_6: 'N/A',
       vocab_audio: '[sound:ja-yasui.mp3]',
       example_audio: '[sound:ja-yasui-example.mp3]',
+      example_audio_2: 'N/A',
+      example_audio_3: 'N/A',
       note_short: '安い is direct; 手頃 emphasizes a reasonable or manageable price.',
-      note_full: '安い describes something with a low price. Depending on context, it can sound blunt. 手頃 is useful when you want to say a price is reasonable, while お得 emphasizes getting good value.',
+      note_full: 'Use 手頃 for a reasonable price and お得 when emphasizing good value.',
+      nuance_target: '安いは直接的です。手頃は価格が妥当であることを強調します。',
+      nuance_source_language: 'EN',
+      nuance_target_language: 'JA',
       cloze_before: 'この店は値段が',
       cloze_inside: '手頃',
       cloze_after: 'です。',
@@ -240,6 +336,18 @@ const samples: Record<Language, CardSample> = {
         ],
         translation: 'This cafe is inexpensive and has a nice atmosphere.',
       },
+      {
+        parts: [{ text: '値段', reading: 'ねだん' }, { text: 'は手頃ですが、品質' , reading: 'てごろですが、ひんしつ' }, { text: 'も良いです。' }],
+        translation: 'The price is reasonable, and the quality is good too.',
+      },
+      {
+        parts: [{ text: '安', reading: 'やす' }, { text: 'いだけで選ぶと、すぐ壊れることがあります。' }],
+        translation: 'Choosing only because it is cheap can mean it breaks quickly.',
+      },
+      {
+        parts: [{ text: 'この店は安くて、サービスも良いです。' }],
+        translation: 'This shop is inexpensive, and the service is good too.',
+      },
     ],
     readingLabel: 'HIRAGANA',
     readingPresentation: 'ruby',
@@ -278,7 +386,7 @@ const templates: Array<{ id: CardTemplate; label: string }> = [
 
 export function GlyphPreview({ onBack }: GlyphPreviewProps) {
   const [face, setFace] = useState<CardFace>('front')
-  const [template, setTemplate] = useState<CardTemplate>('listening')
+  const [template, setTemplate] = useState<CardTemplate>('reading')
   const [language, setLanguage] = useState<Language>('zh')
   const sample = samples[language]
 
@@ -300,7 +408,7 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
         </Button>
         <p className="glyph-kicker">GLYPH / CARD STUDY</p>
         <h1>{sample.languageName} {templates.find(item => item.id === template)?.label}</h1>
-        <p className="glyph-subtitle">Card design study · no Anki changes</p>
+        <p className="glyph-subtitle">Reading reflects live glyph-zh · Listening and Output are future card designs</p>
       </header>
 
       <div className="glyph-control-group glyph-template-group">
@@ -377,9 +485,10 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
               <>
                 <p className="glyph-prompt-label">READ THE EXPRESSION</p>
                 <p lang={sample.htmlLanguage} className="glyph-reading-front glyph-ruby">{sample.fields.vocab}</p>
-                {sample.alternateExpression && sample.alternateExpression !== sample.fields.vocab && (
-                  <p className="glyph-alternate-front">{sample.alternateExpression}</p>
+                {sample.fields.vocab_simplified !== 'N/A' && sample.fields.vocab_simplified !== sample.fields.vocab && (
+                  <p className="glyph-alternate-front">({sample.fields.vocab_simplified})</p>
                 )}
+                <p className="glyph-reading-example" lang={sample.htmlLanguage}>{sample.fields.example_sentence}</p>
               </>
             )}
             {template === 'output' && (
@@ -410,13 +519,18 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
               <>
                 <div className="glyph-expression-row">
                   <span lang={sample.htmlLanguage} className="glyph-expression glyph-ruby">
-                    {renderAnnotatedText(sample.expressionParts, sample.readingPresentation === 'ruby')}
+                    {renderAnnotatedText(sample.expressionParts, language === 'ja' && sample.readingPresentation === 'ruby')}
                   </span>
-                  {sample.alternateExpression && sample.alternateExpression !== sample.fields.vocab && (
-                    <span className="glyph-simplified">{sample.alternateExpression}</span>
+                  {sample.fields.vocab_simplified !== 'N/A' && sample.fields.vocab_simplified !== sample.fields.vocab && (
+                    <span className="glyph-simplified">{sample.fields.vocab_simplified}</span>
                   )}
                 </div>
-                {sample.readingPresentation === 'separate' && (
+                {language === 'zh' ? (
+                  <div className="glyph-vocab-pronunciation glyph-vocab-pronunciation-back">
+                    <span>{sample.fields.vocab_reading}</span>
+                    {sample.fields.vocab_zhuyin !== 'N/A' && <span lang="zh-Bopo">{sample.fields.vocab_zhuyin}</span>}
+                  </div>
+                ) : sample.readingPresentation === 'separate' && (
                   <p className="glyph-reading">
                     <span className="glyph-reading-label">{sample.readingLabel}</span>
                     {sample.fields.vocab_reading}
@@ -437,22 +551,48 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
                     <div className="glyph-example" key={exampleIndex}>
                       <span className="glyph-section-label">EXAMPLE {exampleIndex + 1}</span>
                       <p lang={sample.htmlLanguage} className="glyph-sentence glyph-ruby">
-                        {renderAnnotatedText(example.parts, sample.readingPresentation === 'ruby')}
+                        {renderAnnotatedText(example.parts, language === 'ja' && sample.readingPresentation === 'ruby')}
                       </p>
-                      <p className="glyph-translation">{example.translation}</p>
+                      {language === 'zh' ? (
+                        <Accordion className="glyph-example-pronunciation" disableGutters elevation={0}>
+                          <AccordionSummary expandIcon={<ChevronDown size={15} aria-hidden="true" />} aria-label={`Pronunciation and translation for example ${exampleIndex + 1}`}>ㄅ</AccordionSummary>
+                          <AccordionDetails>
+                            <p>{sample.fields[`example_sentence_pinyin${exampleIndex ? `_${exampleIndex + 1}` : ''}` as keyof GlyphNoteFields]}</p>
+                            <p lang="zh-Bopo">{sample.fields[`example_sentence_zhuyin${exampleIndex ? `_${exampleIndex + 1}` : ''}` as keyof GlyphNoteFields]}</p>
+                            <Accordion className="glyph-example-translation" disableGutters elevation={0}>
+                              <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>EN</AccordionSummary>
+                              <AccordionDetails><p>{example.translation}</p></AccordionDetails>
+                            </Accordion>
+                          </AccordionDetails>
+                        </Accordion>
+                      ) : <p className="glyph-translation">{example.translation}</p>}
                       {exampleIndex === 0 && <span className="glyph-audio-inline">{sample.fields.example_audio}</span>}
                     </div>
                   ))}
                 </div>
-                <p className="glyph-note-short">{sample.fields.note_short}</p>
-                <Accordion className="glyph-note-details" disableGutters elevation={0}>
-                  <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>Full note</AccordionSummary>
-                  <AccordionDetails><p>{sample.fields.note_full}</p></AccordionDetails>
+                <Accordion className="glyph-note-details glyph-nuance-details" disableGutters elevation={0}>
+                  <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>NUANCE</AccordionSummary>
+                  <AccordionDetails>
+                    <Accordion className="glyph-language-nuance" disableGutters elevation={0}>
+                      <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>{sample.fields.nuance_source_language}</AccordionSummary>
+                      <AccordionDetails><p>{sample.fields.note_short}</p></AccordionDetails>
+                    </Accordion>
+                    <Accordion className="glyph-language-nuance" disableGutters elevation={0}>
+                      <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>{sample.fields.nuance_target_language}</AccordionSummary>
+                      <AccordionDetails><p lang={sample.htmlLanguage}>{sample.fields.nuance_target}</p></AccordionDetails>
+                    </Accordion>
+                  </AccordionDetails>
                 </Accordion>
-                <p className="glyph-context">
-                  <span className="glyph-section-label">CONTEXT</span>
-                  <span>{sample.fields.context}</span>
-                </p>
+                <Accordion className="glyph-note-details" disableGutters elevation={0}>
+                  <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>NOTES</AccordionSummary>
+                  <AccordionDetails><p>{sample.fields.note_full !== 'N/A' ? sample.fields.note_full : 'No notes yet.'}</p></AccordionDetails>
+                </Accordion>
+                {sample.fields.context !== 'N/A' && (
+                  <section className="glyph-context">
+                    <span className="glyph-section-label">CONTEXT</span>
+                    <p>{sample.fields.context}</p>
+                  </section>
+                )}
               </>
             )}
           </div>
@@ -465,7 +605,7 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
       </section>
 
       <p className="glyph-preview-note">
-        This is a visual study of possible Glyph templates, not the current Anki templates.
+        Reading mirrors the live glyph-zh card. Listening and Output are retained as future designs.
       </p>
 
       <Accordion className="glyph-fields-panel" defaultExpanded disableGutters>

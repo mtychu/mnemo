@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, Volume2, X } from 'lucide-react'
+import { ChevronRight, Volume2, X } from 'lucide-react'
 import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, Dialog, FormControlLabel, IconButton, Radio, TextField } from '@mui/material'
 import { addKnownWord, getKnownWordEntry, removeKnownWord, type DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
@@ -10,6 +10,8 @@ import { useSpeech } from '../api/useSpeech'
 import { saveCard, createCardFromEntry, getCardForEntry } from '../db/cards'
 import { markSelectedExampleWordsKnown } from '../db/reviewUndo'
 import { PronunciationDetails } from './ReviewView'
+import { ExampleGenerationControls, readExampleCount, readExampleDifficulty, type ExampleCount, type ExampleDifficulty } from './ExampleGenerationControls'
+import { ShortcutHint, useShortcut } from '../shortcuts'
 import './WordDetail.css'
 
 interface WordDetailProps {
@@ -31,11 +33,13 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   const [generatedExamples, setGeneratedExamples] = useState<ExampleResponse[]>([])
   const [customExampleText, setCustomExampleText] = useState('')
   const [customExampleReading, setCustomExampleReading] = useState<{ pinyin: string; zhuyin: string }>({ pinyin: '', zhuyin: '' })
-  const [preferredExample, setPreferredExample] = useState(0)
+  const [selectedExampleSentences, setSelectedExampleSentences] = useState<string[]>([])
   const [translations, setTranslations] = useState<Record<string, string>>({})
   const [nuances, setNuances] = useState<{ en: string | null; zh: string | null }>({ en: null, zh: null })
   const [loading, setLoading] = useState(false)
   const [loadingExamples, setLoadingExamples] = useState(false)
+  const [exampleDifficulty, setExampleDifficulty] = useState<ExampleDifficulty>(readExampleDifficulty)
+  const [exampleCount, setExampleCount] = useState<ExampleCount>(readExampleCount)
   const [loadingTranslation, setLoadingTranslation] = useState<string | null>(null)
   const [loadingNuance, setLoadingNuance] = useState<'en' | 'zh' | null>(null)
   const [cardExists, setCardExists] = useState(false)
@@ -57,7 +61,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
 
   // Only a card for this exact dictionary sense counts as an existing card.
   useEffect(() => {
-    void getCardForEntry(db, entry).then(card => {
+    void getCardForEntry(db, entry).then(async card => {
       setCardExists(card?.anki?.deck === 'TEST' && card.anki.noteType === 'glyph-zh')
       setSenseCardStatus(card?.anki ? 'synced' : card?.syncState === 'failed' ? 'failed' : card ? 'draft' : 'none')
       const savedExamples = card?.examples ?? []
@@ -67,7 +71,28 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         setCustomExampleText(savedCustom.sentence)
         setCustomExampleReading({ pinyin: savedCustom.pinyin ?? '', zhuyin: savedCustom.zhuyin ?? '' })
       }
-    })
+      const ordered = savedExamples.some(example => example.syncOrder !== undefined)
+        ? [...savedExamples].filter(example => example.syncOrder !== undefined).sort((first, second) => (first.syncOrder ?? 0) - (second.syncOrder ?? 0)).map(example => example.sentence)
+        : savedExamples.slice(0, 2).map(example => example.sentence)
+      setSelectedExampleSentences(ordered)
+      if (savedExamples.length === 0) {
+        let definition = entry.definitionLanguage === 'zh' ? entry.d.join('; ') : ''
+        if (!definition) {
+          const generated = await getEnrichment(db, {
+            word: entry.t,
+            task: 'definitions',
+            language: 'zh',
+            userContext: lookupContext,
+          })
+          if (generated.definitions?.length) {
+            setChineseDefinitions(generated.definitions)
+            setSelectedChineseDefinition(0)
+            definition = generated.definitions[0]
+          }
+        }
+        if (definition) await handleGenerateExamples(readExampleDifficulty(), readExampleCount(), definition)
+      }
+    }).catch(() => undefined)
     void getKnownWordEntry(db, entry.t).then(existing => setKnownEntry(Boolean(existing)))
   }, [db, entry])
 
@@ -102,31 +127,39 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
     }
   }
 
-  const handleGenerateExamples = async (difficulty: 'beginner' | 'intermediate' = 'intermediate') => {
+  const handleGenerateExamples = async (
+    difficulty: ExampleDifficulty = exampleDifficulty,
+    count: ExampleCount = exampleCount,
+    definitionOverride?: string,
+  ) => {
     setLoadingExamples(true)
     setCardError(null)
     try {
-      const definition = chineseDefinitions?.[selectedChineseDefinition]
-        || (entry.definitionLanguage === 'zh' ? entry.d[0] : entry.d.join('; '))
+      const definition = definitionOverride
+        || chineseDefinitions?.[selectedChineseDefinition]
+        || (entry.definitionLanguage === 'zh' ? entry.d.join('; ') : entry.d.join('; '))
       const result = await getEnrichment(db, {
         word: entry.t,
         task: 'examples',
         definition,
         userContext: lookupContext,
         language: 'zh',
-        exampleCount: 2,
+        exampleCount: count,
         includeTranslation: false,
         difficulty,
         avoidExamples: generatedExamples.map(example => example.sentence),
       })
-      if (result.examples?.length !== 2) throw new Error('Expected two example sentences.')
+      if (result.examples?.length !== count) throw new Error(`Expected ${count} example sentences.`)
       const examples = await Promise.all(result.examples.map(async example => ({
         ...example,
         source: 'generated' as const,
         ...(await getSentencePronunciations(example.sentence, entry.t, [entry.p]))[0],
       })))
       setGeneratedExamples(examples)
-      setPreferredExample(customExampleText.trim() ? 0 : 0)
+      const defaults = customExampleText.trim()
+        ? [customExampleText.trim(), examples[0]?.sentence].filter((sentence): sentence is string => Boolean(sentence))
+        : examples.slice(0, 2).map(example => example.sentence)
+      setSelectedExampleSentences(defaults)
       setTranslations({})
     } catch (requestError) {
       setCardError(requestError instanceof Error ? requestError.message : 'Could not generate examples.')
@@ -209,7 +242,13 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
     setLoading(true)
     setCardError(null)
     try {
-      const selectedExample = allExamples[preferredExample]
+      const selectedSentences = selectedExampleSentences.slice(0, 6)
+      const orderedExamples = allExamples.map(example => {
+        const syncOrder = selectedSentences.indexOf(example.sentence)
+        return syncOrder < 0 ? example : { ...example, syncOrder }
+      })
+      const selectedExample = orderedExamples.find(example => example.sentence === selectedSentences[0])
+      if (!selectedExample) throw new Error('Select at least one example to sync.')
       const card = createCardFromEntry(entry, {
         context: nuances.en || nuances.zh ? {
           nuance: nuances.en ?? nuances.zh ?? '',
@@ -220,7 +259,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           ...(nuances.en ? { en: nuances.en } : {}),
           ...(nuances.zh ? { zh: nuances.zh } : {}),
         },
-        examples: allExamples.map(example => ({ ...example, translation: translations[example.sentence] ?? example.translation })),
+        examples: orderedExamples.map(example => ({ ...example, translation: translations[example.sentence] ?? example.translation })),
         example: selectedExample ? { ...selectedExample, translation: translations[selectedExample.sentence] ?? selectedExample.translation } : undefined,
         userContext: lookupContext,
         userNotes: userNotes || undefined,
@@ -249,6 +288,14 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       setLoading(false)
     }
   }
+
+  useShortcut('lookupClose', onClose, !loading)
+  useShortcut('lookupKnown', () => void handleMarkKnown(), !knownLoading && !loading)
+  useShortcut('lookupDefinition', () => void handleChineseDefinitions(), !definitionLoading && entry.definitionLanguage !== 'zh' && !chineseDefinitions)
+  useShortcut('lookupRegenerate', () => void handleGenerateExamples(exampleDifficulty, exampleCount), !loadingExamples)
+  useShortcut('lookupEnglishNuance', () => void handleNuance('en'), loadingNuance === null && !nuances.en)
+  useShortcut('lookupChineseNuance', () => void handleNuance('zh'), loadingNuance === null && !nuances.zh)
+  useShortcut('lookupSave', () => void handleAddCard(), !loading && !cardAdded && !cardExists && selectedExampleSentences.length > 0)
 
   return (
     <Dialog
@@ -285,7 +332,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           </div>
           {!knownEntry && (
             <Button size="small" onClick={() => void handleMarkKnown()} disabled={knownLoading || loading}>
-              {knownLoading ? 'Saving…' : 'Mark known'}
+              {knownLoading ? 'Saving…' : <>Mark known <ShortcutHint id="lookupKnown" /></>}
             </Button>
           )}
         </section>
@@ -300,7 +347,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           </ul>
           {entry.definitionLanguage !== 'zh' && !chineseDefinitions && (
             <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleChineseDefinitions()} disabled={definitionLoading}>
-              {definitionLoading ? 'Looking up…' : 'Chinese definition'}
+              {definitionLoading ? 'Looking up…' : <>Chinese definition <ShortcutHint id="lookupDefinition" /></>}
             </Button>
           )}
           {definitionError && <p className="enrichment-error" role="alert">{definitionError}</p>}
@@ -342,20 +389,22 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           <div className="lookup-stage-heading">
             <h3>Examples</h3>
             <div className="lookup-example-generation-actions">
-              <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleGenerateExamples()} disabled={loadingExamples}>
-                {loadingExamples ? 'Generating…' : generatedExamples.length ? 'Regenerate examples' : 'Generate 2 examples'}
-              </Button>
-              {generatedExamples.length > 0 && (
-                <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleGenerateExamples('beginner')} disabled={loadingExamples}>
-                  Generate simpler examples
-                </Button>
-              )}
+              <ExampleGenerationControls
+                difficulty={exampleDifficulty}
+                count={exampleCount}
+                loading={loadingExamples}
+                hasExamples={generatedExamples.length > 0}
+                shortcutId="lookupRegenerate"
+                onDifficultyChange={setExampleDifficulty}
+                onCountChange={setExampleCount}
+                onGenerate={() => void handleGenerateExamples(exampleDifficulty, exampleCount)}
+              />
             </div>
           </div>
           {[customExample ?? { sentence: '', translation: '', source: 'user' as const }, ...generatedExamples].map((example, index) => (
             <article
               className={`generated-example${example.source === 'user' ? ' custom-example-card' : ''}`}
-              data-selected={preferredExample === index}
+              data-selected={selectedExampleSentences.includes(example.sentence)}
               key={`${example.source ?? 'example'}-${index}`}
             >
               <div className="example-text-row">
@@ -364,8 +413,11 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                     className="example-text"
                     value={customExampleText}
                     onChange={event => {
-                      setCustomExampleText(event.target.value)
-                      setPreferredExample(0)
+                      const nextText = event.target.value
+                      setSelectedExampleSentences(previous => previous
+                        .map(sentence => sentence === customExampleText ? nextText : sentence)
+                        .filter(Boolean))
+                      setCustomExampleText(nextText)
                     }}
                     placeholder="Your example here"
                     aria-label="Your example here"
@@ -376,12 +428,19 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                 <IconButton
                   className="example-choice"
                   disabled={!example.sentence || loading}
-                  aria-pressed={Boolean(example.sentence && preferredExample === index)}
-                  aria-label={`Select example ${index + 1}: ${example.sentence || 'Your example'}`}
-                  title={preferredExample === index ? 'Preferred example' : 'Select example'}
-                  onClick={() => setPreferredExample(index)}
+                  aria-pressed={Boolean(example.sentence && selectedExampleSentences.includes(example.sentence))}
+                  aria-label={`${selectedExampleSentences.includes(example.sentence) ? 'Remove' : 'Select'} example ${index + 1} for Anki: ${example.sentence || 'Your example'}`}
+                  title={selectedExampleSentences[0] === example.sentence ? 'First selected; gets audio' : 'Select for Anki in order'}
+                  onClick={() => setSelectedExampleSentences(previous => {
+                    const next = previous.includes(example.sentence)
+                      ? previous.filter(sentence => sentence !== example.sentence)
+                      : [...previous, example.sentence].slice(0, 6)
+                    return next
+                  })}
                 >
-                  {example.sentence && preferredExample === index && <Check size={18} aria-hidden="true" />}
+                  {example.sentence && selectedExampleSentences.includes(example.sentence) && (
+                    <span className="example-choice-order">{selectedExampleSentences.indexOf(example.sentence) + 1}</span>
+                  )}
                 </IconButton>
                 <IconButton
                   className="tts-btn"
@@ -415,10 +474,10 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           <div className="lookup-stage-heading"><h3>Nuance</h3></div>
           <div className="lookup-nuance-actions">
             <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('en')} disabled={loadingNuance !== null}>
-              {loadingNuance === 'en' ? 'Loading…' : nuances.en ? 'English loaded' : 'English nuance'}
+              {loadingNuance === 'en' ? 'Loading…' : nuances.en ? 'English loaded' : <>English nuance <ShortcutHint id="lookupEnglishNuance" /></>}
             </Button>
             <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('zh')} disabled={loadingNuance !== null}>
-              {loadingNuance === 'zh' ? 'Loading…' : nuances.zh ? 'Chinese loaded' : 'Chinese nuance'}
+              {loadingNuance === 'zh' ? 'Loading…' : nuances.zh ? 'Chinese loaded' : <>Chinese nuance <ShortcutHint id="lookupChineseNuance" /></>}
             </Button>
           </div>
           {nuances.en && <p>{nuances.en}</p>}
@@ -454,8 +513,8 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
           ) : cardExists ? (
             <div className="card-exists-msg">Card already exists</div>
           ) : (
-            <Button className="add-card-btn" variant="contained" onClick={handleAddCard} disabled={loading} fullWidth>
-              {loading ? 'Saving…' : knownEntry ? 'Save card for this sense' : 'Save card draft'}
+            <Button className="add-card-btn" variant="contained" onClick={handleAddCard} disabled={loading || selectedExampleSentences.length === 0} fullWidth>
+              {loading ? 'Saving…' : <>{knownEntry ? 'Save card for this sense' : 'Save card draft'} <ShortcutHint id="lookupSave" /></>}
             </Button>
           )}
         </div>

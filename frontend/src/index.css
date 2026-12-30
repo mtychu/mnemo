@@ -1,7 +1,15 @@
+@font-face {
+  font-family: 'Klee One';
+  src: url('/fonts/KleeOne-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
-  --cjk-serif: 'Noto Serif CJK JP', 'Yu Mincho', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
+  --cjk-serif: 'Klee One', 'Noto Serif CJK JP', 'Yu Mincho', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
 
   font: 16px/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -68,6 +76,41 @@ body {
 
 #root {
   min-height: 100svh;
+}
+
+.shortcut-hint {
+  margin-left: 6px;
+  color: currentColor;
+  font-family: var(--mono);
+  font-size: 0.68em;
+  font-weight: 500;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.shortcut-settings-list {
+  display: grid;
+  gap: 8px;
+}
+
+.shortcut-settings-list > p {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.shortcut-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 0;
+  font-size: 0.82rem;
+}
+
+.shortcut-setting-row .MuiInputBase-input {
+  text-align: center;
+  font-family: var(--mono);
 }
 
 button,

@@ -5,6 +5,7 @@ import type { IDBPDatabase } from 'idb'
 import { importKnownWords, type KnownWord } from '../db/dictionary'
 import type { Card } from '../db/cards'
 import { analyzePastedText, type TextAnalysisResult } from '../api/textAnalysis'
+import { ShortcutHint, useShortcut } from '../shortcuts'
 import './ImportView.css'
 
 interface ImportedWord {
@@ -165,6 +166,23 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
     }
   }
 
+  useShortcut('vocabularyBack', onBack, true)
+  useShortcut('vocabularyAnalyze', () => void handleAnalyzeText(), !analyzing && Boolean(pastedText.trim()))
+  useShortcut('vocabularyFromFile', () => fileInputRef.current?.click(), true)
+  useShortcut('vocabularyFromAnki', onImportFromAnki, true)
+  useShortcut('vocabularyBuildKnown', onBuildVocabularyFromAnki, true)
+  useShortcut('vocabularySelectAll', () => analysis && setSelectedTextWords(new Set(analysis.words.map(word => word.word))), Boolean(analysis?.words.length))
+  useShortcut('vocabularyClear', () => setSelectedTextWords(new Set()), Boolean(analysis?.words.length))
+  useShortcut('vocabularyMarkKnown', () => void handleMarkSelectedKnown(), selectedTextWords.size > 0)
+  useShortcut('vocabularyReviewSelected', () => {
+    if (analysis) onImport(analysis.words.filter(item => selectedTextWords.has(item.word)).map(item => ({
+      word: item.word,
+      context: pasteContext.trim(),
+      exampleSentence: item.exampleSentence,
+      importOrigin: 'text-analysis' as const,
+    })))
+  }, selectedTextWords.size > 0)
+
   return (
     <div className="import-view">
       <header>
@@ -206,7 +224,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
           />
           <div className="text-analyzer-actions">
             <Button className="import-btn" variant="contained" onClick={handleAnalyzeText} disabled={analyzing || !pastedText.trim()}>
-              {analyzing ? 'Analyzing…' : 'Analyze text'}
+              {analyzing ? 'Analyzing…' : <>Analyze text <ShortcutHint id="vocabularyAnalyze" /></>}
             </Button>
             {analysis && <span>{analysis.words.length} shown · {analysis.alreadyKnown} already known</span>}
           </div>
@@ -215,8 +233,8 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
           {analysis && analysis.words.length > 0 && (
             <div className="text-analysis-results">
               <div className="text-analysis-toolbar">
-                <Button size="small" onClick={() => setSelectedTextWords(new Set(analysis.words.map(word => word.word)))}>Select all</Button>
-                <Button size="small" onClick={() => setSelectedTextWords(new Set())}>Clear</Button>
+                <Button size="small" onClick={() => setSelectedTextWords(new Set(analysis.words.map(word => word.word)))}>Select all <ShortcutHint id="vocabularySelectAll" /></Button>
+                <Button size="small" onClick={() => setSelectedTextWords(new Set())}>Clear <ShortcutHint id="vocabularyClear" /></Button>
               </div>
               <div className="text-analysis-list">
                 {analysis.words.map(item => (
@@ -239,7 +257,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                   disabled={selectedTextWords.size === 0}
                   onClick={() => void handleMarkSelectedKnown()}
                 >
-                  Mark {selectedTextWords.size} known
+                  Mark {selectedTextWords.size} known <ShortcutHint id="vocabularyMarkKnown" />
                 </Button>
                 <Button
                   className="import-btn review-text-btn"
@@ -252,7 +270,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
                     importOrigin: 'text-analysis' as const,
                   })))}
                 >
-                  Review {selectedTextWords.size} selected
+                  Review {selectedTextWords.size} selected <ShortcutHint id="vocabularyReviewSelected" />
                 </Button>
               </div>
             </div>
@@ -271,13 +289,13 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
 
         <div className="import-source-actions" aria-label="Other vocabulary sources">
           <Button variant="outlined" onClick={() => fileInputRef.current?.click()} startIcon={<FileUp size={16} aria-hidden="true" />}>
-            Import word file
+            Import word file <ShortcutHint id="vocabularyFromFile" />
           </Button>
           <Button variant="outlined" onClick={onImportFromAnki} startIcon={<ListChecks size={16} aria-hidden="true" />}>
-            Import from Anki
+            Import from Anki <ShortcutHint id="vocabularyFromAnki" />
           </Button>
           <Button variant="outlined" onClick={onBuildVocabularyFromAnki} startIcon={<Database size={16} aria-hidden="true" />}>
-            Build known vocabulary
+            Build known vocabulary <ShortcutHint id="vocabularyBuildKnown" />
           </Button>
         </div>
 

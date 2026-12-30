@@ -1,15 +1,16 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
 import { ThemeProvider } from '@mui/material/styles'
-import { Button, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
-import { Database, Eye, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
+import { Database, Eye, Keyboard, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
 import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
-import { clearReviewQueue, loadReviewQueue, mergeReviewQueue } from './db/reviewQueue'
+import { clearReviewQueue, loadReviewQueue, mergeReviewQueue, pruneSyncedReviewQueue } from './db/reviewQueue'
 import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
 import { getAnkiOptions } from './api/anki'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './components/ImportView'
 import { createMnemoTheme } from './theme'
+import { ShortcutHint, ShortcutProvider, shortcutDisplay, shortcutLabels, shortcutDefaults, type ShortcutId, useShortcuts, useShortcut } from './shortcuts'
 import './App.css'
 
 type View = 'lookup' | 'import' | 'dictionary-import' | 'anki-import' | 'anki-vocabulary' | 'review' | 'card-preview' | 'glyph-preview'
@@ -37,10 +38,45 @@ function getInitialTheme(): Theme {
 let dbInstance: IDBPDatabase<any> | null = null;
 let initPromise: Promise<void> | null = null;
 
-function App() {
+function ShortcutSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { shortcuts, setShortcut, resetShortcuts } = useShortcuts()
+  const ids = Object.keys(shortcutDefaults) as ShortcutId[]
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="shortcut-settings-title">
+      <DialogTitle id="shortcut-settings-title">Keyboard shortcuts</DialogTitle>
+      <DialogContent className="shortcut-settings-list">
+        <p>Shortcuts work only in the active view and never while you are typing in a field.</p>
+        {ids.map(id => (
+          <div className="shortcut-setting-row" key={id}>
+            <label htmlFor={`shortcut-${id}`}>{shortcutLabels[id]}</label>
+            <TextField
+              id={`shortcut-${id}`}
+              value={shortcutDisplay(shortcuts[id])}
+              size="small"
+              slotProps={{ htmlInput: { maxLength: 6, 'aria-label': `${shortcutLabels[id]} shortcut` } }}
+              onChange={event => setShortcut(id, event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Tab' || event.key === 'Shift') return
+                event.preventDefault()
+                setShortcut(id, event.key)
+              }}
+            />
+          </div>
+        ))}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={resetShortcuts}>Reset defaults</Button>
+        <Button variant="contained" onClick={onClose}>Done</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function AppShell() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
   const [view, setView] = useState<View>('lookup')
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null)
+  const [shortcutSettingsOpen, setShortcutSettingsOpen] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -67,6 +103,10 @@ function App() {
             <ListItemIcon>{theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}</ListItemIcon>
             <ListItemText>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</ListItemText>
           </MenuItem>
+          <MenuItem onClick={() => { setShortcutSettingsOpen(true); setSettingsAnchor(null) }}>
+            <ListItemIcon><Keyboard size={17} aria-hidden="true" /></ListItemIcon>
+            <ListItemText>Keyboard shortcuts</ListItemText>
+          </MenuItem>
           <MenuItem onClick={() => {
             setView('glyph-preview')
             setSettingsAnchor(null)
@@ -75,12 +115,17 @@ function App() {
             <ListItemText>Preview Glyph cards</ListItemText>
           </MenuItem>
         </Menu>
+        <ShortcutSettingsDialog open={shortcutSettingsOpen} onClose={() => setShortcutSettingsOpen(false)} />
       </div>
       <Suspense fallback={<div className="loading-screen"><h1>mnemo</h1><p>Loading view…</p></div>}>
         <AppContent view={view} setView={setView} />
       </Suspense>
     </ThemeProvider>
   )
+}
+
+function App() {
+  return <ShortcutProvider><AppShell /></ShortcutProvider>
 }
 
 interface AppContentProps {
@@ -106,7 +151,35 @@ function AppContent({ view, setView }: AppContentProps) {
   const [syncingCards, setSyncingCards] = useState(false)
   const [syncProgress, setSyncProgress] = useState<CardSyncProgress[]>([])
   const [syncMessage, setSyncMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [openingFallback, setOpeningFallback] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  useShortcut('homeVocabulary', () => setView('import'), view === 'lookup')
+  useShortcut('homeDictionaryImport', () => setView('dictionary-import'), view === 'lookup')
+  useShortcut('homeResume', () => setView('review'), view === 'lookup' && importedWords.length > 0)
+  useShortcut('homeCardPreview', () => setView('card-preview'), view === 'lookup' && savedCardCount > 0)
+  useShortcut('homeSync', () => void handleHomepageSync(), view === 'lookup' && readyCardCount > 0 && !syncingCards)
+  useShortcut('homeFallback', () => void openFallbackEntry(), view === 'lookup' && results.length === 0 && Boolean(query.trim()))
+
+  const openFallbackEntry = async () => {
+    const word = query.trim()
+    if (!word || openingFallback) return
+    setOpeningFallback(true)
+    try {
+      const OpenCC = await import('opencc-js/t2cn')
+      const simplified = OpenCC.Converter({ from: 'tw', to: 'cn' })(word)
+      setSelectedEntry({
+        t: word,
+        s: simplified || word,
+        p: '',
+        d: [],
+        definitionLanguage: 'en',
+        source: 'AI fallback',
+      })
+    } finally {
+      setOpeningFallback(false)
+    }
+  }
 
   // Initialize database on mount
   useEffect(() => {
@@ -129,6 +202,7 @@ function AppContent({ view, setView }: AppContentProps) {
           dbInstance = await openMnemoDB()
           await backfillCardFrequencyRanks(dbInstance)
 
+          await pruneSyncedReviewQueue(dbInstance)
           const savedQueue = await loadReviewQueue(dbInstance)
           if (savedQueue && savedQueue.words.length > 0) {
             setImportedWords(savedQueue.words)
@@ -339,7 +413,15 @@ function AppContent({ view, setView }: AppContentProps) {
   }
 
   if (view === 'card-preview' && dbInstance) {
-    return <CardPreviewView db={dbInstance} syncProgress={syncProgress} syncMessage={syncMessage} onBack={() => setView('lookup')} />
+    return <CardPreviewView
+      db={dbInstance}
+      syncProgress={syncProgress}
+      syncMessage={syncMessage}
+      onBack={() => {
+        void refreshCardSummary()
+        setView('lookup')
+      }}
+    />
   }
 
   if (view === 'glyph-preview') {
@@ -349,6 +431,10 @@ function AppContent({ view, setView }: AppContentProps) {
   async function refreshCardSummary() {
     if (!dbInstance) return
     const cards = await dbInstance.getAll('cards')
+    const queue = await pruneSyncedReviewQueue(dbInstance)
+    setImportedWords(queue?.words ?? [])
+    setReviewCurrentIndex(queue?.currentIndex ?? 0)
+    setAlreadyKnownImportCount(queue?.alreadyKnownCount ?? 0)
     const synced = cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced').length
     setSavedCardCount(cards.length)
     setSyncedCardCount(synced)
@@ -400,13 +486,20 @@ function AppContent({ view, setView }: AppContentProps) {
           <div className="card-sync-status-link">
             <Button className="card-sync-preview-link" size="small" onClick={() => setView('card-preview')}>
               {readyCardCount > 0
-                ? `${readyCardCount} ready · ${syncedCardCount} synced`
-                : `${syncedCardCount} card${syncedCardCount === 1 ? '' : 's'} synced`}
+                ? <>{readyCardCount} ready · {syncedCardCount} synced <ShortcutHint id="homeCardPreview" /></>
+                : <>{syncedCardCount} card{syncedCardCount === 1 ? '' : 's'} synced <ShortcutHint id="homeCardPreview" /></>}
             </Button>
             {readyCardCount > 0 && (
-              <IconButton className="card-sync-icon-btn" onClick={() => void handleHomepageSync()} disabled={syncingCards} aria-label={`Sync ${readyCardCount} card${readyCardCount === 1 ? '' : 's'} to Anki`} title="Sync cards to Anki">
-                <RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={16} aria-hidden="true" />
-              </IconButton>
+              <Button
+                className="card-sync-action-btn"
+                size="small"
+                variant="contained"
+                onClick={() => void handleHomepageSync()}
+                disabled={syncingCards}
+                startIcon={<RefreshCw className={syncingCards ? 'sync-spinner' : undefined} size={15} aria-hidden="true" />}
+              >
+                {syncingCards ? 'Syncing…' : <>Sync {readyCardCount} to Anki <ShortcutHint id="homeSync" /></>}
+              </Button>
             )}
           </div>
         )}
@@ -424,6 +517,20 @@ function AppContent({ view, setView }: AppContentProps) {
           </div>
         )}
         {syncMessage && <p className={`home-sync-message is-${syncMessage.kind}`} role={syncMessage.kind === 'error' ? 'alert' : 'status'}>{syncMessage.text}</p>}
+        {!syncingCards && syncProgress.length > 0 && (
+          <details className="home-sync-history">
+            <summary>Sync results · {syncProgress.length}</summary>
+            <div>
+              {syncProgress.map(item => (
+                <div className={`home-sync-progress-item is-${item.state}`} key={item.id}>
+                  <span lang="zh-Hant">{item.word}</span>
+                  <span>{item.state}{item.operation ? ` · ${item.operation}` : ''}</span>
+                  {item.message && <small>{item.message}</small>}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </header>
       
       <div className="search-container">
@@ -448,21 +555,26 @@ function AppContent({ view, setView }: AppContentProps) {
 
       <nav className="home-path-actions" aria-label="Mnemo workflows">
         <Button variant="outlined" onClick={() => setView('import')} startIcon={<Upload size={17} aria-hidden="true" />}>
-          Vocabulary
+          Vocabulary <ShortcutHint id="homeVocabulary" />
         </Button>
         <Button variant="outlined" onClick={() => setView('dictionary-import')} startIcon={<Database size={17} aria-hidden="true" />}>
-          Import dictionaries
+          Import dictionaries <ShortcutHint id="homeDictionaryImport" />
         </Button>
         {importedWords.length > 0 && (
           <Button variant="outlined" onClick={() => setView('review')} startIcon={<ListChecks size={17} aria-hidden="true" />}>
-            Resume review queue ({importedWords.length})
+            Resume review queue ({importedWords.length}) <ShortcutHint id="homeResume" />
           </Button>
         )}
       </nav>
 
       <div className="results">
         {results.length === 0 && query && (
-          <p className="no-results">No results for "{query}"</p>
+          <div className="no-results-fallback">
+            <p className="no-results">No dictionary result for "{query}"</p>
+            <Button variant="outlined" onClick={() => void openFallbackEntry()} disabled={openingFallback}>
+              {openingFallback ? 'Opening…' : <>Look up {query} with AI <ShortcutHint id="homeFallback" /></>}
+            </Button>
+          </div>
         )}
         
         {results.map((entry, i) => (

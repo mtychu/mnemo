@@ -727,8 +727,8 @@
   margin-top: 0;
 }
 
-.review-main > .word-context {
-  margin: 4px 0 0;
+.review-main > .review-context-input {
+  margin-top: 6px;
 }
 
 .review-actions,
@@ -747,6 +747,16 @@
   padding: 12px 16px;
   border-radius: 6px;
   font-size: 0.95rem;
+}
+
+.review-actions .discard-expression-btn {
+  grid-column: 1 / -1;
+  width: max-content;
+  min-width: 0;
+  min-height: 30px;
+  margin: -2px auto 0;
+  padding: 3px 8px;
+  font-size: 0.76rem;
 }
 
 .imported-components {
@@ -1152,6 +1162,18 @@
   color: var(--text);
   font-size: 0.95rem;
   line-height: 1.6;
+}
+
+.example-choice-order {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .generated-example {

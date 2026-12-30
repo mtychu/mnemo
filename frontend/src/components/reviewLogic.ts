@@ -25,19 +25,20 @@ function glossSimilarity(left: string, right: string): number {
 export function createSenseChoices(entries: DictEntry[]): SenseChoice[] {
   const wiktionary = entries.filter(entry => entry.source === 'Wiktionary (Kaikki)')
   const primary = entries.filter(entry => entry.source !== 'Wiktionary (Kaikki)')
-  const choices = primary.flatMap((entry, entryIndex) => entry.d.map((definition, definitionIndex) => {
+  const choices = primary.map((entry, entryIndex) => {
+    const definition = entry.d.filter(Boolean).join('; ')
     const ranked = wiktionary
       .map(candidate => ({ candidate, score: glossSimilarity(definition, candidate.d[0] ?? '') }))
       .sort((first, second) => second.score - first.score)
     const best = ranked[0]
     const confident = best && best.score >= 0.67 && (ranked.length < 2 || best.score > ranked[1].score + 0.15)
     return {
-      key: `${entry.t}|${entry.s}|${entryIndex}|${definitionIndex}`,
+      key: `${entry.t}|${entry.s}|${entryIndex}`,
       entry,
       definition,
       ...(confident ? { partOfSpeech: best.candidate.pos, wiktionarySenseId: best.candidate.senseId } : {}),
     }
-  }))
+  })
   if (primary.length === 0) {
     for (const entry of wiktionary) {
       const identity = entry.senseId ?? JSON.stringify(entry)

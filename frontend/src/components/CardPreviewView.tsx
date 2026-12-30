@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, RefreshCw, Volume2 } from 'lucide-react'
-import { Button, FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
+import { ArrowLeft, ChevronDown, RefreshCw, Volume2 } from 'lucide-react'
+import { Accordion, AccordionDetails, AccordionSummary, Button, FormControl, IconButton, InputLabel, MenuItem, Select } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
 import { getAnkiOptions } from '../api/anki'
-import { completeCardForSync, getAllCards, syncCardToAnki, type Card, type CardSyncProgress, type CardSyncState } from '../db/cards'
+import type { ExampleResponse } from '../api/enrichment'
+import { completeCardForSync, getAllCards, syncCardToAnki, syncReadyCardsToAnki, type Card, type CardSyncProgress, type CardSyncState } from '../db/cards'
 import { useSpeech } from '../api/useSpeech'
+import { ShortcutHint, useShortcut } from '../shortcuts'
 import './CardPreviewView.css'
 
 interface CardPreviewViewProps {
@@ -27,14 +29,25 @@ function sortedCards(cards: Card[]): Card[] {
 
 function DraftCardPreview({ card }: { card: Card }) {
   const { play, loadingText } = useSpeech()
-  const examples = card.examples?.length
-    ? card.examples
+  const examples: ExampleResponse[] = card.examples?.length
+    ? [...card.examples].sort((first, second) => {
+        const firstOrder = first.syncOrder ?? Number.MAX_SAFE_INTEGER
+        const secondOrder = second.syncOrder ?? Number.MAX_SAFE_INTEGER
+        return firstOrder - secondOrder
+      })
     : card.exampleSentence
-      ? [{ sentence: card.exampleSentence, translation: card.exampleTranslation }]
+      ? [{
+          sentence: card.exampleSentence,
+          translation: card.exampleTranslation ?? '',
+          pinyin: card.exampleReading,
+          zhuyin: card.exampleZhuyin,
+        }]
       : []
   const targetDefinitions = card.targetDefinitions?.length ? card.targetDefinitions : card.definitions
   const sourceDefinitions = card.sourceDefinitions ?? []
-  const nuance = card.nuanceTranslations?.en || card.nuanceTranslations?.zh || card.nuance
+  const sourceNuance = card.nuanceTranslations?.en ?? card.nuance
+  const targetNuance = card.language === 'zh' ? card.nuanceTranslations?.zh : undefined
+  const targetLanguage = card.language.toUpperCase()
 
   return (
     <div className="card-sync-preview">
@@ -75,7 +88,7 @@ function DraftCardPreview({ card }: { card: Card }) {
       </div>
       {examples.length > 0 && (
         <div className="card-sync-preview-examples">
-          {examples.slice(0, 3).map((example, index) => (
+          {examples.slice(0, 6).map((example, index) => (
             <section key={`${example.sentence}-${index}`}>
               <div className="card-sync-preview-example-heading">
                 <span>Example {index + 1}</span>
@@ -92,13 +105,40 @@ function DraftCardPreview({ card }: { card: Card }) {
                 )}
               </div>
               <p lang="zh-Hant">{example.sentence}</p>
-              {example.translation && <small>{example.translation}</small>}
+              <Accordion className="card-sync-example-pronunciation" disableGutters elevation={0}>
+                <AccordionSummary expandIcon={<ChevronDown size={15} aria-hidden="true" />} aria-label={`Pronunciation and translation for ${example.sentence}`}>
+                  ㄅ
+                </AccordionSummary>
+                <AccordionDetails>
+                  <div className="card-sync-pronunciation-values">
+                    {example.pinyin && <p>{example.pinyin}</p>}
+                    {example.zhuyin && <p lang="zh-Bopo">{example.zhuyin}</p>}
+                  </div>
+                  {example.translation && (
+                    <Accordion className="card-sync-example-translation" disableGutters elevation={0}>
+                      <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>EN</AccordionSummary>
+                      <AccordionDetails><p>{example.translation}</p></AccordionDetails>
+                    </Accordion>
+                  )}
+                </AccordionDetails>
+              </Accordion>
             </section>
           ))}
         </div>
       )}
-      {nuance && <section className="card-sync-preview-note"><span>Nuance</span><p>{nuance}</p></section>}
-      {card.userNotes && <section className="card-sync-preview-context"><span>Notes</span><p>{card.userNotes}</p></section>}
+      {sourceNuance && (
+        <Accordion className="card-sync-preview-note card-sync-language-nuance" disableGutters elevation={0}>
+          <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>Nuance · EN</AccordionSummary>
+          <AccordionDetails><p>{sourceNuance}</p></AccordionDetails>
+        </Accordion>
+      )}
+      {targetNuance && (
+        <Accordion className="card-sync-preview-note card-sync-language-nuance" disableGutters elevation={0}>
+          <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>Nuance · {targetLanguage}</AccordionSummary>
+          <AccordionDetails><p lang={card.language === 'zh' ? 'zh-Hant' : undefined}>{targetNuance}</p></AccordionDetails>
+        </Accordion>
+      )}
+      <section className="card-sync-preview-context"><span>Notes</span><p>{card.userNotes || 'No notes yet.'}</p></section>
       {card.context && <section className="card-sync-preview-context"><span>Context</span><p>{card.context}</p></section>}
     </div>
   )
@@ -111,6 +151,9 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
   const [loading, setLoading] = useState(true)
   const [completingIds, setCompletingIds] = useState<Set<number>>(new Set())
   const [retryingIds, setRetryingIds] = useState<Set<number>>(new Set())
+  const [batchSyncing, setBatchSyncing] = useState(false)
+  const [batchProgress, setBatchProgress] = useState<CardSyncProgress[]>([])
+  const [batchMessage, setBatchMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const enrichPendingCards = async (loaded: Card[], active: () => boolean = () => true) => {
@@ -144,16 +187,6 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
     return loaded
   }
 
-  const loadAnki = async () => {
-    const options = await getAnkiOptions()
-    setDecks(options.decks)
-    setDeck(previous => options.decks.includes(previous)
-      ? previous
-      : options.decks.includes('TEST')
-        ? 'TEST'
-        : options.decks[0] ?? '')
-  }
-
   useEffect(() => {
     let active = true
     Promise.allSettled([getAllCards(db), getAnkiOptions()])
@@ -185,6 +218,8 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
   }, [db])
 
   const pendingCards = cards.filter(card => syncState(card) !== 'synced' && card.id !== undefined)
+  const pendingNewCount = pendingCards.filter(card => !card.anki).length
+  const pendingUpdateCount = pendingCards.length - pendingNewCount
   const [visibleState, setVisibleState] = useState<'pending' | 'all' | 'synced'>('pending')
   const visibleCards = visibleState === 'pending'
     ? pendingCards
@@ -192,15 +227,28 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
       ? cards.filter(card => syncState(card) === 'synced')
       : cards
 
-  const handleRefresh = async () => {
-    setLoading(true)
+  const handleBatchSync = async () => {
+    if (!deck || batchSyncing || pendingCards.length === 0) return
+    setBatchSyncing(true)
+    setBatchMessage(null)
+    setBatchProgress([])
     setError(null)
     try {
-      await Promise.all([loadCards(), loadAnki()])
+      window.localStorage.setItem(DECK_STORAGE_KEY, deck)
+      const result = await syncReadyCardsToAnki(db, deck, progress => {
+        setBatchProgress(previous => {
+          const next = previous.filter(item => item.id !== progress.id)
+          return [...next, progress].sort((first, second) => first.index - second.index)
+        })
+      })
+      setBatchMessage(result.failed > 0
+        ? { kind: 'error', text: `${result.succeeded} synced to ${deck}; ${result.failed} failed.` }
+        : { kind: 'success', text: `${result.succeeded} card${result.succeeded === 1 ? '' : 's'} synced to ${deck}.` })
+      await loadCards()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not refresh Anki options.')
+      setError(requestError instanceof Error ? requestError.message : 'Could not sync pending cards.')
     } finally {
-      setLoading(false)
+      setBatchSyncing(false)
     }
   }
 
@@ -225,6 +273,12 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
     }
   }
 
+  useShortcut('cardPreviewBack', onBack, true)
+  useShortcut('cardPreviewSync', () => void handleBatchSync(), !loading && !batchSyncing && Boolean(deck) && pendingCards.length > 0)
+  useShortcut('cardPreviewPending', () => setVisibleState('pending'), !loading)
+  useShortcut('cardPreviewSynced', () => setVisibleState('synced'), !loading)
+  useShortcut('cardPreviewAll', () => setVisibleState('all'), !loading)
+
   return (
     <main className="card-sync-view">
       <header className="card-sync-header">
@@ -235,8 +289,14 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
           <h1>Card preview</h1>
           <p>Inspect pending and synced local cards before or after synchronization.</p>
         </div>
-        <IconButton className="card-sync-refresh" onClick={() => void handleRefresh()} disabled={loading} aria-label="Refresh cards and decks" title="Refresh">
-          <RefreshCw size={18} aria-hidden="true" />
+        <IconButton
+          className="card-sync-refresh"
+          onClick={() => void handleBatchSync()}
+          disabled={loading || batchSyncing || !deck || pendingCards.length === 0}
+          aria-label={`Sync ${pendingCards.length} pending card${pendingCards.length === 1 ? '' : 's'} to Anki`}
+          title={`Sync ${pendingCards.length} pending card${pendingCards.length === 1 ? '' : 's'} to Anki`}
+        >
+          <RefreshCw className={batchSyncing ? 'sync-spinner' : undefined} size={18} aria-hidden="true" />
         </IconButton>
       </header>
 
@@ -264,27 +324,30 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
 
             <div className="card-sync-list-heading">
               <div>
-                <strong>{pendingCards.length} card{pendingCards.length === 1 ? '' : 's'} waiting to sync</strong>
+                <strong>
+                  {pendingNewCount} new · {pendingUpdateCount} update{pendingUpdateCount === 1 ? '' : 's'} waiting to sync
+                </strong>
                 <span>{cards.length - pendingCards.length} synced · {cards.length} saved cards</span>
               </div>
               <div className="card-sync-view-toggle" role="group" aria-label="Card visibility">
-                <Button size="small" variant={visibleState === 'pending' ? 'contained' : 'text'} onClick={() => setVisibleState('pending')}>Pending</Button>
-                <Button size="small" variant={visibleState === 'synced' ? 'contained' : 'text'} onClick={() => setVisibleState('synced')}>Synced</Button>
-                <Button size="small" variant={visibleState === 'all' ? 'contained' : 'text'} onClick={() => setVisibleState('all')}>All</Button>
+                <Button size="small" variant={visibleState === 'pending' ? 'contained' : 'text'} onClick={() => setVisibleState('pending')}>Pending <ShortcutHint id="cardPreviewPending" /></Button>
+                <Button size="small" variant={visibleState === 'synced' ? 'contained' : 'text'} onClick={() => setVisibleState('synced')}>Synced <ShortcutHint id="cardPreviewSynced" /></Button>
+                <Button size="small" variant={visibleState === 'all' ? 'contained' : 'text'} onClick={() => setVisibleState('all')}>All <ShortcutHint id="cardPreviewAll" /></Button>
               </div>
             </div>
 
-            {(syncMessage || syncProgress.length > 0) && (
+            {(batchMessage || syncMessage || batchProgress.length > 0 || syncProgress.length > 0) && (
               <section className="card-sync-history" aria-labelledby="card-sync-history-title">
                 <div>
                   <h2 id="card-sync-history-title">Latest sync</h2>
-                  {syncMessage && <span className={`is-${syncMessage.kind}`}>{syncMessage.text}</span>}
+                  {batchMessage && <span className={`is-${batchMessage.kind}`}>{batchMessage.text}</span>}
+                  {!batchMessage && syncMessage && <span className={`is-${syncMessage.kind}`}>{syncMessage.text}</span>}
                 </div>
                 <div className="card-sync-history-list">
-                  {syncProgress.map(item => (
+                  {(batchProgress.length ? batchProgress : syncProgress).map(item => (
                     <div className={`card-sync-history-item is-${item.state}`} key={item.id}>
                       <span lang="zh-Hant">{item.word}</span>
-                      <span>{item.state}</span>
+                      <span>{item.state}{item.operation ? ` · ${item.operation}` : ''}</span>
                       {item.message && <small>{item.message}</small>}
                     </div>
                   ))}
@@ -299,7 +362,9 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
                 return (
                   <article className="card-sync-item" data-state={state} key={id}>
                     <div className="card-sync-item-toolbar">
-                      <span className="card-sync-preview-label">{completingIds.has(id) ? 'Completing definitions & examples…' : 'Saved card'}</span>
+                      <span className="card-sync-preview-label">
+                        {completingIds.has(id) ? 'Completing definitions & examples…' : card.anki ? 'Update existing Anki note' : 'New card'}
+                      </span>
                       <div className="card-sync-state">
                         {state !== 'failed' && <span>{completingIds.has(id) ? 'working' : state}</span>}
                         {card.anki && <small>Previously: {card.anki.deck}</small>}

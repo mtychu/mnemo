@@ -154,20 +154,23 @@
 
 .glyph-card-topline,
 .glyph-card-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   color: var(--glyph-muted);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.07em;
 }
 
-.glyph-card-topline {
-  flex-wrap: wrap;
-}
+.glyph-card-topline > :first-child,
+.glyph-card-footer > :first-child { justify-self: start; }
+.glyph-card-topline > :nth-child(2),
+.glyph-card-footer > :nth-child(2) { justify-self: center; text-align: center; }
+.glyph-card-topline > :last-child,
+.glyph-card-footer > :last-child { justify-self: end; text-align: right; }
 
 .glyph-front-content {
   display: flex;
@@ -190,7 +193,7 @@
 .glyph-reading-front {
   margin: 0;
   color: var(--glyph-ink);
-  font-family: "Noto Serif CJK JP", "Yu Mincho", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
+  font-family: "Klee One", "Noto Serif CJK JP", "Yu Mincho", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
   font-size: 4.5rem;
   line-height: 1.15;
 }
@@ -199,6 +202,34 @@
   margin: 8px 0 0;
   color: var(--glyph-muted);
   font-size: 1.125rem;
+}
+
+.glyph-vocab-pronunciation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 10px;
+  margin: 4px 0 16px;
+  color: var(--glyph-coral);
+  font-family: var(--sans);
+  font-size: 1rem;
+  opacity: 0.72;
+}
+
+.glyph-vocab-pronunciation-back {
+  justify-content: flex-start;
+}
+
+.glyph-vocab-pronunciation [lang='zh-Bopo'] { font-size: 0.8em; }
+
+.glyph-reading-example {
+  margin: 8px 0 0;
+  color: var(--glyph-ink);
+  font-family: "Klee One", var(--cjk-serif);
+  font-size: 1.65rem;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .glyph-output-prompt {
@@ -375,9 +406,9 @@
 }
 
 .glyph-sentence {
-  font-family: "Noto Serif CJK JP", "Yu Mincho", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
-  font-size: 1.4rem;
-  line-height: 1.5;
+  font-family: "Klee One", "Noto Serif CJK JP", "Yu Mincho", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
+  font-size: 1.65rem;
+  line-height: 1.6;
 }
 
 .glyph-ruby ruby {
@@ -398,7 +429,45 @@
 
 .glyph-translation {
   color: var(--glyph-muted);
-  font-size: 0.95rem;
+  font-size: 1rem;
+}
+
+.glyph-example-pronunciation.MuiAccordion-root,
+.glyph-example-translation.MuiAccordion-root {
+  margin-top: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.glyph-example-pronunciation.MuiAccordion-root::before,
+.glyph-example-translation.MuiAccordion-root::before {
+  display: none;
+}
+
+.glyph-example-pronunciation .MuiAccordionSummary-root,
+.glyph-example-translation .MuiAccordionSummary-root {
+  width: fit-content;
+  min-height: 32px;
+  padding: 0;
+  color: var(--glyph-green);
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.glyph-example-pronunciation .MuiAccordionSummary-content,
+.glyph-example-translation .MuiAccordionSummary-content {
+  margin: 3px 0;
+}
+
+.glyph-example-pronunciation .MuiAccordionDetails-root,
+.glyph-example-translation .MuiAccordionDetails-root {
+  padding: 0;
+}
+
+.glyph-example-pronunciation .MuiAccordionDetails-root > p {
+  font-family: var(--sans);
+  font-size: 0.9rem;
 }
 
 .glyph-note-short,
@@ -424,6 +493,18 @@
 .glyph-note-details .MuiAccordionDetails-root {
   padding: 0;
 }
+
+.glyph-language-nuance.MuiAccordion-root {
+  margin-top: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.glyph-language-nuance.MuiAccordion-root::before { display: none; }
+.glyph-language-nuance .MuiAccordionSummary-root { min-height: 30px; padding: 0 14px; }
+.glyph-language-nuance .MuiAccordionSummary-content { margin: 3px 0; color: var(--glyph-coral); }
+.glyph-language-nuance .MuiAccordionDetails-root { padding: 0 14px; }
+.glyph-language-nuance .MuiAccordionDetails-root p { margin: 0; }
 
 .glyph-note-details p {
   margin: 8px 0 0;
@@ -552,6 +633,10 @@
 
   .glyph-definition-pair {
     grid-template-columns: 1fr;
+  }
+
+  .glyph-sentence {
+    font-size: 1.4rem;
   }
 
   .glyph-field-row {

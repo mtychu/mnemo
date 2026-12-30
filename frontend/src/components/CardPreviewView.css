@@ -312,12 +312,15 @@
 .card-sync-preview-reading {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 10px;
   color: var(--accent);
   font-size: 0.85rem;
   text-align: center;
 }
+
+.card-sync-preview-reading [lang='zh-Bopo'] { font-size: 0.8em; }
 
 .card-sync-preview-definitions {
   display: grid;
@@ -379,7 +382,51 @@
 
 .card-sync-preview-examples p {
   font-family: var(--cjk-serif);
-  font-size: 1rem;
+  font-size: 1.25rem;
+}
+
+.card-sync-example-pronunciation.MuiAccordion-root,
+.card-sync-example-translation.MuiAccordion-root {
+  margin-top: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.card-sync-example-pronunciation.MuiAccordion-root::before,
+.card-sync-example-translation.MuiAccordion-root::before {
+  display: none;
+}
+
+.card-sync-example-pronunciation .MuiAccordionSummary-root,
+.card-sync-example-translation .MuiAccordionSummary-root {
+  width: fit-content;
+  min-height: 30px;
+  padding: 0;
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.card-sync-example-pronunciation .MuiAccordionSummary-content,
+.card-sync-example-translation .MuiAccordionSummary-content {
+  margin: 3px 0;
+}
+
+.card-sync-example-pronunciation .MuiAccordionDetails-root,
+.card-sync-example-translation .MuiAccordionDetails-root {
+  padding: 0;
+}
+
+.card-sync-pronunciation-values {
+  display: grid;
+  gap: 2px;
+}
+
+.card-sync-pronunciation-values p {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 0.82rem;
 }
 
 .card-sync-preview-examples small {
@@ -396,6 +443,17 @@
   border: 1px solid var(--border);
   border-radius: 5px;
 }
+
+.card-sync-language-nuance.MuiAccordion-root {
+  background: transparent;
+  box-shadow: none;
+}
+
+.card-sync-language-nuance.MuiAccordion-root::before { display: none; }
+.card-sync-language-nuance .MuiAccordionSummary-root { min-height: 30px; padding: 0; }
+.card-sync-language-nuance .MuiAccordionSummary-content { margin: 3px 0; color: var(--accent); }
+.card-sync-language-nuance .MuiAccordionDetails-root { padding: 0; }
+.card-sync-language-nuance .MuiAccordionDetails-root p { margin: 0; font-size: 0.9rem; }
 
 .card-sync-preview-context span {
   margin-bottom: 4px;
