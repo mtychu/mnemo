@@ -1,4 +1,5 @@
 import type { Card } from '../db/cards'
+import type { ExampleResponse } from './enrichment'
 import { getCachedSpeech } from './speechCache'
 
 const ANKI_CONNECT_URL = 'http://localhost:8765'
@@ -293,6 +294,7 @@ const GLYPH_ZH_FIELDS = [
   'index',
   'vocab',
   'vocab_reading',
+  'vocab_simplified',
   'source_language_definition',
   'target_language_definition',
   'part_of_speech',
@@ -303,14 +305,41 @@ const GLYPH_ZH_FIELDS = [
   'example_sentence_translation_2',
   'example_sentence_3',
   'example_sentence_translation_3',
+  'example_sentence_pinyin',
+  'example_sentence_zhuyin',
+  'example_sentence_pinyin_2',
+  'example_sentence_zhuyin_2',
+  'example_sentence_pinyin_3',
+  'example_sentence_zhuyin_3',
+  'example_sentence_4',
+  'example_sentence_translation_4',
+  'example_sentence_pinyin_4',
+  'example_sentence_zhuyin_4',
+  'example_audio_4',
+  'example_sentence_5',
+  'example_sentence_translation_5',
+  'example_sentence_pinyin_5',
+  'example_sentence_zhuyin_5',
+  'example_audio_5',
+  'example_sentence_6',
+  'example_sentence_translation_6',
+  'example_sentence_pinyin_6',
+  'example_sentence_zhuyin_6',
+  'example_audio_6',
   'vocab_audio',
   'example_audio',
+  'example_audio_2',
+  'example_audio_3',
   'note_short',
   'note_full',
   'cloze_before',
   'cloze_inside',
   'cloze_after',
   'context',
+  'vocab_zhuyin',
+  'nuance_target',
+  'nuance_source_language',
+  'nuance_target_language',
 ] as const
 
 function escapeAnkiSearchValue(value: string): string {
@@ -323,13 +352,20 @@ function fieldValue(value: string | undefined, fallback = 'N/A'): string {
 }
 
 function exampleFields(card: Card) {
-  const examples = card.examples?.length ? card.examples : (card.exampleSentence ? [{
+  const examples: ExampleResponse[] = card.examples?.length ? card.examples : (card.exampleSentence ? [{
     sentence: card.exampleSentence,
-    translation: card.exampleTranslation,
+    translation: card.exampleTranslation ?? '',
+    pinyin: card.exampleReading,
+    zhuyin: card.exampleZhuyin,
   }] : [])
-  return examples.slice(0, 3).map(example => ({
+  const selected = examples.some(example => example.syncOrder !== undefined)
+    ? [...examples].filter(example => example.syncOrder !== undefined).sort((first, second) => (first.syncOrder ?? 0) - (second.syncOrder ?? 0))
+    : examples.slice(0, 2)
+  return selected.slice(0, 6).map(example => ({
     sentence: fieldValue(example.sentence),
     translation: fieldValue(example.translation),
+    pinyin: fieldValue(example.pinyin),
+    zhuyin: fieldValue(example.zhuyin),
   }))
 }
 
@@ -353,6 +389,8 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
     index: card.frequencyRank?.toString() ?? 'N/A',
     vocab: fieldValue(card.word),
     vocab_reading: fieldValue(card.pinyin),
+    vocab_simplified: fieldValue(card.simplified || card.word, card.word),
+    vocab_zhuyin: fieldValue(card.zhuyin),
     source_language_definition: fieldValue(sourceDefinitions.join('; ')),
     target_language_definition: fieldValue(targetDefinitions.join('; ')),
     part_of_speech: fieldValue(card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech, '-'),
@@ -363,10 +401,36 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
     example_sentence_translation_2: examples[1]?.translation ?? 'N/A',
     example_sentence_3: examples[2]?.sentence ?? 'N/A',
     example_sentence_translation_3: examples[2]?.translation ?? 'N/A',
+    example_sentence_4: examples[3]?.sentence ?? 'N/A',
+    example_sentence_translation_4: examples[3]?.translation ?? 'N/A',
+    example_sentence_5: examples[4]?.sentence ?? 'N/A',
+    example_sentence_translation_5: examples[4]?.translation ?? 'N/A',
+    example_sentence_6: examples[5]?.sentence ?? 'N/A',
+    example_sentence_translation_6: examples[5]?.translation ?? 'N/A',
+    example_sentence_pinyin: examples[0]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin: examples[0]?.zhuyin ?? 'N/A',
+    example_sentence_pinyin_2: examples[1]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_2: examples[1]?.zhuyin ?? 'N/A',
+    example_sentence_pinyin_3: examples[2]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_3: examples[2]?.zhuyin ?? 'N/A',
+    example_sentence_pinyin_4: examples[3]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_4: examples[3]?.zhuyin ?? 'N/A',
+    example_sentence_pinyin_5: examples[4]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_5: examples[4]?.zhuyin ?? 'N/A',
+    example_sentence_pinyin_6: examples[5]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_6: examples[5]?.zhuyin ?? 'N/A',
     vocab_audio: 'N/A',
     example_audio: 'N/A',
+    example_audio_2: 'N/A',
+    example_audio_3: 'N/A',
+    example_audio_4: 'N/A',
+    example_audio_5: 'N/A',
+    example_audio_6: 'N/A',
     note_short: fieldValue(card.nuanceTranslations?.en ?? card.nuance),
-    note_full: fieldValue([card.nuanceTranslations?.zh, card.userNotes].filter(Boolean).join('\n\n')),
+    note_full: fieldValue(card.userNotes),
+    nuance_target: fieldValue(card.language === 'zh' ? card.nuanceTranslations?.zh : undefined),
+    nuance_source_language: 'EN',
+    nuance_target_language: card.language.toUpperCase(),
     cloze_before: cloze.before,
     cloze_inside: cloze.inside,
     cloze_after: cloze.after,

@@ -37,6 +37,7 @@ export interface ExampleResponse {
   zhuyin?: string             // Computed locally for Chinese
   furigana?: string           // For Japanese
   source?: 'generated' | 'user'
+  syncOrder?: number          // Order in Anki; the first selected example gets audio
 }
 
 export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'nuance' | 'examples' | 'part_of_speech'
@@ -50,7 +51,7 @@ export interface EnrichmentRequest {
   sentence?: string
   userContext?: string
   language: ContentLanguage
-  exampleCount?: 1 | 2
+  exampleCount?: 1 | 2 | 3 | 4 | 5 | 6
   includeTranslation?: boolean
   difficulty?: 'beginner' | 'intermediate' | 'advanced'
   avoidExamples?: string[]
@@ -99,6 +100,33 @@ export async function getCachedEnrichment(
   return null
 }
 
+function exampleBankKey(req: EnrichmentRequest): string {
+  return `example-bank:${JSON.stringify({
+    word: req.word,
+    definition: req.definition ?? '',
+    userContext: req.userContext ?? '',
+    language: req.language,
+    difficulty: req.difficulty ?? 'advanced',
+    includeTranslation: Boolean(req.includeTranslation),
+  })}`
+}
+
+async function getExampleBank(db: IDBPDatabase<any>, req: EnrichmentRequest): Promise<ExampleResponse[]> {
+  try {
+    const stored = await db.get('meta', exampleBankKey(req)) as string | undefined
+    return stored ? JSON.parse(stored) as ExampleResponse[] : []
+  } catch {
+    return []
+  }
+}
+
+async function saveExampleBank(db: IDBPDatabase<any>, req: EnrichmentRequest, examples: ExampleResponse[]): Promise<void> {
+  const unique = examples.filter((example, index, all) =>
+    all.findIndex(candidate => candidate.sentence === example.sentence) === index,
+  )
+  await db.put('meta', JSON.stringify(unique), exampleBankKey(req)).catch(() => undefined)
+}
+
 /** Return previously requested content from IndexedDB, or make one explicit model request. */
 export async function getEnrichment(
   db: IDBPDatabase<any>,
@@ -107,6 +135,22 @@ export async function getEnrichment(
   const cached = await getCachedEnrichment(db, req)
   if (cached) return cached
 
+  let request = req
+  let reusedExamples: ExampleResponse[] = []
+  if (req.task === 'examples') {
+    const requestedCount = req.exampleCount ?? 1
+    const avoided = new Set(req.avoidExamples ?? [])
+    const bank = await getExampleBank(db, req)
+    reusedExamples = bank.filter(example => !avoided.has(example.sentence)).slice(0, requestedCount)
+    if (reusedExamples.length >= requestedCount) return { examples: reusedExamples }
+    const missingCount = requestedCount - reusedExamples.length
+    request = {
+      ...req,
+      exampleCount: missingCount as EnrichmentRequest['exampleCount'],
+      avoidExamples: [...new Set([...(req.avoidExamples ?? []), ...reusedExamples.map(example => example.sentence)])],
+    }
+  }
+
   let response: Response
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 45_000)
@@ -114,7 +158,7 @@ export async function getEnrichment(
     response = await fetch('/api/enrich', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
+      body: JSON.stringify(request),
       signal: controller.signal,
     })
   } catch (requestError) {
@@ -134,7 +178,16 @@ export async function getEnrichment(
     throw new Error(data?.error || `Card enrichment failed with HTTP ${response.status}.`)
   }
 
-  const result = await response.json() as EnrichmentResult
+  const generated = await response.json() as EnrichmentResult
+  const result = req.task === 'examples'
+    ? { ...generated, examples: [...reusedExamples, ...(generated.examples ?? [])] }
+    : generated
+  if (req.task === 'examples') {
+    await saveExampleBank(db, req, [
+      ...await getExampleBank(db, req),
+      ...(result.examples ?? []),
+    ])
+  }
   const cacheKey = `enrichment-cache:${JSON.stringify(req)}`
   await db.put('meta', JSON.stringify(result), cacheKey).catch(() => undefined)
   return result

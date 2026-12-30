@@ -83,6 +83,26 @@ export async function mergeReviewQueue(
   return snapshot
 }
 
+export async function pruneSyncedReviewQueue(db: IDBPDatabase<any>): Promise<ReviewQueueSnapshot | null> {
+  const existing = await loadReviewQueue(db)
+  if (!existing || existing.words.length === 0) return existing
+  const cards = await db.getAll('cards') as Array<{ word: string; syncState?: string; anki?: unknown }>
+  const syncedWords = new Set(cards
+    .filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced')
+    .map(card => card.word))
+  if (syncedWords.size === 0) return existing
+  const currentWord = existing.words[existing.currentIndex]?.word
+  const words = existing.words.filter(item => !syncedWords.has(item.word))
+  if (words.length === 0) {
+    await clearReviewQueue(db)
+    return null
+  }
+  const currentIndex = Math.max(0, words.findIndex(item => item.word === currentWord))
+  const snapshot = { ...existing, words, currentIndex }
+  await saveReviewQueue(db, snapshot)
+  return snapshot
+}
+
 export async function clearReviewQueue(db: IDBPDatabase<any>): Promise<void> {
   await db.delete('meta', QUEUE_KEY)
 }

@@ -11,6 +11,7 @@ import { getEnrichment, type ContextResponse, type ExampleResponse } from '../ap
 import { syncGlyphZhNote } from '../api/anki'
 import { getChineseFrequencyRank } from '../api/frequency'
 import { getChinesePronunciation, getSentencePronunciations } from '../api/pronunciation'
+import { pruneSyncedReviewQueue } from './reviewQueue'
 
 // ============================================================
 // TYPES
@@ -198,6 +199,7 @@ export interface CardSyncProgress {
   index: number
   total: number
   state: 'syncing' | 'synced' | 'failed'
+  operation?: 'new' | 'update'
   message?: string
 }
 
@@ -269,9 +271,14 @@ export async function completeCardForSync(db: IDBPDatabase<any>, card: Card): Pr
       })
       const definition = generated.definitions?.[0]
       if (definition) completed.targetDefinitions = [definition]
-    } catch {
-      // The source definition remains valid if target-language generation fails.
+    } catch (requestError) {
+      const detail = requestError instanceof Error ? ` ${requestError.message}` : ''
+      throw new Error(`Could not generate a target-language definition.${detail}`)
     }
+  }
+
+  if (!completed.targetDefinitions?.length) {
+    throw new Error('The card still needs a target-language definition before it can sync to Anki.')
   }
 
   if (!completed.pinyin || !completed.zhuyin || /\d/.test(completed.pinyin)) {
@@ -297,9 +304,14 @@ export async function completeCardForSync(db: IDBPDatabase<any>, card: Card): Pr
         language: 'zh',
       })
       if (result.partOfSpeech) completed.partOfSpeech = result.partOfSpeech
-    } catch {
-      // The mapper uses a generic lexical label if classification is unavailable.
+    } catch (requestError) {
+      const detail = requestError instanceof Error ? ` ${requestError.message}` : ''
+      throw new Error(`Could not identify the part of speech.${detail}`)
     }
+  }
+
+  if (!completed.partOfSpeech || completed.partOfSpeech === 'N/A') {
+    throw new Error('The card still needs a part-of-speech label before it can sync to Anki.')
   }
 
   completed.frequencyRank ??= await getChineseFrequencyRank(completed.traditional || completed.word, completed.simplified)
@@ -364,22 +376,19 @@ export async function completeCardForSync(db: IDBPDatabase<any>, card: Card): Pr
   }
 
   const nuanceTranslations = { ...completed.nuanceTranslations }
-  if (!nuanceTranslations.en || !nuanceTranslations.zh) {
-    await Promise.all((['en', 'zh'] as const).map(async language => {
-      if (nuanceTranslations[language]) return
-      try {
-        const result = await getEnrichment(db, {
-          word: completed.word,
-          task: 'nuance',
-          definition: definitionForExamples.slice(0, 500),
-          userContext: completed.context,
-          language,
-        })
-        if (result.nuance) nuanceTranslations[language] = result.nuance
-      } catch {
-        // Nuance remains unavailable if the request fails.
-      }
-    }))
+  if (!nuanceTranslations.en) {
+    try {
+      const result = await getEnrichment(db, {
+        word: completed.word,
+        task: 'nuance',
+        definition: definitionForExamples.slice(0, 500),
+        userContext: completed.context,
+        language: 'en',
+      })
+      if (result.nuance) nuanceTranslations.en = result.nuance
+    } catch {
+      // English nuance remains unavailable if the request fails.
+    }
   }
   if (nuanceTranslations.en || nuanceTranslations.zh) {
     completed.nuanceTranslations = nuanceTranslations
@@ -395,7 +404,6 @@ function needsSemanticCompletion(card: Card): boolean {
     || (!card.sourceDefinitions?.length && !card.targetDefinitions?.length)
     || (card.examples?.length ?? 0) < 2
     || !card.nuanceTranslations?.en
-    || !card.nuanceTranslations?.zh
 }
 
 export async function backfillCardFrequencyRanks(db: IDBPDatabase<any>): Promise<number> {
@@ -431,7 +439,13 @@ export async function syncReadyCardsToAnki(
   const errors: string[] = []
   for (const [cardIndex, card] of pending.entries()) {
     const id = card.id as number
-    const progress = { id, word: card.word, index: cardIndex + 1, total: pending.length }
+    const progress = {
+      id,
+      word: card.word,
+      index: cardIndex + 1,
+      total: pending.length,
+      operation: card.anki ? 'update' as const : 'new' as const,
+    }
     await onProgress?.({ ...progress, state: 'syncing' })
     try {
       await syncCardToAnki(db, id, deck)
@@ -477,6 +491,7 @@ export async function syncCardToAnki(
       },
     }
     await db.put('cards', saved)
+    await pruneSyncedReviewQueue(db)
     return saved
   } catch (syncError) {
     const message = syncError instanceof Error ? syncError.message : 'Could not sync the card to Anki.'

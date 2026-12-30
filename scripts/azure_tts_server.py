@@ -64,10 +64,11 @@ def build_output_schema(task: str, example_count: int, definition_count: int = 0
         "required": ["sentence", "translation"],
         "additionalProperties": False,
     }
+    names = [f"example{index}" for index in range(1, example_count + 1)]
     return {
         "type": "object",
-        "properties": {"first": example_schema, "second": example_schema},
-        "required": ["first", "second"],
+        "properties": {name: example_schema for name in names},
+        "required": names,
         "additionalProperties": False,
     }
 
@@ -104,7 +105,7 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
     language = payload.get("language", "en")
     example_count = payload.get("exampleCount", 1)
     include_translation = payload.get("includeTranslation", False)
-    difficulty = payload.get("difficulty", "intermediate")
+    difficulty = payload.get("difficulty", "advanced")
     avoid_examples = payload.get("avoidExamples", [])
     if not isinstance(word, str) or not word.strip() or len(word) > 100:
         raise ValueError("Word must contain 1 to 100 characters.")
@@ -124,8 +125,8 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
         raise ValueError("Context must be at most 1000 characters.")
     if language not in ("en", "zh"):
         raise ValueError("Language must be en or zh.")
-    if task == "examples" and (type(example_count) is not int or example_count not in (1, 2) or not isinstance(include_translation, bool)):
-        raise ValueError("Examples must request one or two sentences and a translation setting.")
+    if task == "examples" and (type(example_count) is not int or example_count not in range(1, 7) or not isinstance(include_translation, bool)):
+        raise ValueError("Examples must request between one and six sentences and a translation setting.")
     if task == "examples" and difficulty not in ("beginner", "intermediate", "advanced"):
         raise ValueError("Examples difficulty must be beginner, intermediate, or advanced.")
     if task == "examples" and (
@@ -185,12 +186,17 @@ def build_luna_request(payload: dict[str, object], config: dict[str, str]) -> Re
         ),
         "examples": (
             f"Return exactly {example_count} natural Taiwan Mandarin example sentence(s) using the "
-            "word in the selected sense. Write examples in Traditional Chinese. If two are requested, "
-            "make them distinct, and do not repeat or lightly paraphrase any avoid_examples. "
+            "word in the selected sense. Write examples in Traditional Chinese. If the selected definition "
+            "contains multiple meanings separated by semicolons, distribute examples across distinct meanings "
+            "when natural and make each context clarify which meaning is intended. "
+            "Do not repeat or lightly paraphrase any avoid_examples. "
             f"Target {difficulty} difficulty. For beginner difficulty, use short, concrete sentences "
             "with common grammar and no idioms, literary wording, embedded clauses, or extra names. "
-            "The target word should be the only genuinely unfamiliar word. The second slot must be empty "
-            "when one is requested. "
+            "For intermediate difficulty, use natural everyday Taiwan Mandarin with moderate context. "
+            "For advanced difficulty, use fluent native-level Taiwan Mandarin with natural collocations, "
+            "register, and realistic context; do not artificially simplify vocabulary or syntax. "
+            "The target word should be the only genuinely unfamiliar word at beginner level only. "
+            f"Return exactly {example_count} populated example objects and no extras. "
             + ("Include a concise English translation for each sentence." if include_translation else "Leave translations empty.")
         ),
     }
@@ -285,9 +291,7 @@ def generate_card_content(
             raise ValueError("The model returned no example translation.")
         return {"translation": translation.strip()}
 
-    examples = [content.get("first", {})]
-    if example_count == 2:
-        examples.append(content.get("second", {}))
+    examples = [content.get(f"example{index}", {}) for index in range(1, example_count + 1)]
     for example in examples:
         if not isinstance(example, dict) or not isinstance(example.get("sentence"), str) or not example["sentence"].strip():
             raise ValueError("The model returned an invalid example sentence.")

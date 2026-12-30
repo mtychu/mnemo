@@ -15,7 +15,10 @@ FRONT = """<div class="mnemo-glyph-card mnemo-glyph-front">
   </div>
   <div class="mnemo-front-content">
     <span class="mnemo-kicker">READ THE EXPRESSION</span>
-    <div class="mnemo-expression" lang="zh-Hant">{{vocab}}</div>
+    <div class="mnemo-vocab-row">
+      <div class="mnemo-expression" lang="zh-Hant">{{vocab}}</div>
+      <span class="mnemo-vocab-simplified mnemo-optional" lang="zh-Hans">{{vocab_simplified}}</span>
+    </div>
     <div class="mnemo-example" lang="zh-Hant">{{example_sentence}}</div>
   </div>
   <div class="mnemo-footer"><span>01 / PROMPT</span><span>MNEMO × GLYPH</span></div>
@@ -28,9 +31,15 @@ BACK = """<div class="mnemo-glyph-card">
     <span>ZH · READING</span>
   </div>
   <div class="mnemo-back-content">
-    <div class="mnemo-expression" lang="zh-Hant">{{vocab_ruby}}</div>
-    <div class="mnemo-reading-field">{{vocab_reading}}</div>
-    <div class="mnemo-audio">{{vocab_audio}}{{example_audio}}</div>
+    <div class="mnemo-vocab-row">
+      <div class="mnemo-expression" lang="zh-Hant">{{vocab}}</div>
+      <span class="mnemo-vocab-simplified mnemo-optional" lang="zh-Hans">{{vocab_simplified}}</span>
+      <span class="mnemo-vocab-audio mnemo-audio-field mnemo-optional" data-audio-field>{{vocab_audio}}</span>
+    </div>
+    <div class="mnemo-vocab-pronunciation">
+      <span class="mnemo-optional">{{vocab_reading}}</span>
+      <span class="mnemo-optional" lang="zh-Bopo">{{vocab_zhuyin}}</span>
+    </div>
 
     <div class="mnemo-definitions">
       <details class="mnemo-disclosure mnemo-optional">
@@ -45,38 +54,126 @@ BACK = """<div class="mnemo-glyph-card">
 
     <div class="mnemo-examples">
       <section class="mnemo-optional">
-        <span class="mnemo-section-label">EXAMPLE 1</span>
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 1</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio}}</span>
+        </div>
         <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence}}</p>
-        <details class="mnemo-translation mnemo-disclosure mnemo-optional">
-          <summary class="mnemo-section-label">TRANSLATION</summary>
-          <p>{{example_sentence_translation}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation}}</p>
+          </details>
         </details>
       </section>
       <section class="mnemo-optional">
-        <span class="mnemo-section-label">EXAMPLE 2</span>
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 2</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_2}}</span>
+        </div>
         <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_2}}</p>
-        <details class="mnemo-translation mnemo-disclosure mnemo-optional">
-          <summary class="mnemo-section-label">TRANSLATION</summary>
-          <p>{{example_sentence_translation_2}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin_2}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin_2}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation_2}}</p>
+          </details>
         </details>
       </section>
       <section class="mnemo-optional">
-        <span class="mnemo-section-label">EXAMPLE 3</span>
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 3</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_3}}</span>
+        </div>
         <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_3}}</p>
-        <details class="mnemo-translation mnemo-disclosure mnemo-optional">
-          <summary class="mnemo-section-label">TRANSLATION</summary>
-          <p>{{example_sentence_translation_3}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin_3}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin_3}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation_3}}</p>
+          </details>
+        </details>
+      </section>
+      <section class="mnemo-optional">
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 4</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_4}}</span>
+        </div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_4}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin_4}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin_4}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation_4}}</p>
+          </details>
+        </details>
+      </section>
+      <section class="mnemo-optional">
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 5</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_5}}</span>
+        </div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_5}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin_5}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin_5}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation_5}}</p>
+          </details>
+        </details>
+      </section>
+      <section class="mnemo-optional">
+        <div class="mnemo-example-heading">
+          <span class="mnemo-section-label">EXAMPLE 6</span>
+          <span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_6}}</span>
+        </div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_6}}</p>
+        <details class="mnemo-reading mnemo-disclosure mnemo-optional">
+          <summary class="mnemo-pronunciation-toggle" aria-label="Show pronunciation"><span aria-hidden="true">ㄅ</span></summary>
+          <div class="mnemo-pronunciation-values">
+            <p>{{example_sentence_pinyin_6}}</p>
+            <p lang="zh-Bopo">{{example_sentence_zhuyin_6}}</p>
+          </div>
+          <details class="mnemo-translation mnemo-disclosure mnemo-optional">
+            <summary class="mnemo-section-label">EN</summary>
+            <p>{{example_sentence_translation_6}}</p>
+          </details>
         </details>
       </section>
     </div>
 
     <details class="mnemo-disclosure mnemo-details mnemo-optional">
-      <summary class="mnemo-section-label">NUANCE</summary>
+      <summary class="mnemo-section-label">NUANCE · {{nuance_source_language}}</summary>
       <p>{{note_short}}</p>
     </details>
     <details class="mnemo-disclosure mnemo-details mnemo-optional">
+      <summary class="mnemo-section-label">NUANCE · {{nuance_target_language}}</summary>
+      <p>{{nuance_target}}</p>
+    </details>
+    <details class="mnemo-disclosure mnemo-details">
       <summary class="mnemo-section-label">NOTES</summary>
-      <p>{{note_full}}</p>
+      <p class="mnemo-note-placeholder">{{note_full}}</p>
     </details>
     <section class="mnemo-context mnemo-optional">
       <span class="mnemo-section-label">CONTEXT</span>
@@ -87,8 +184,25 @@ BACK = """<div class="mnemo-glyph-card">
 </div>
 <script>
 (() => {
-  document.querySelectorAll('.mnemo-optional').forEach(element => {
-    if ((element.textContent || '').trim() === 'N/A' || element.textContent.includes('N/A')) element.remove();
+  [...document.querySelectorAll('.mnemo-optional')].reverse().forEach(element => {
+    if (!element.isConnected) return;
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll('summary, .mnemo-section-label').forEach(label => label.remove());
+    const rawValue = (copy.textContent || '').trim();
+    if (element.hasAttribute('data-audio-field')) {
+      if (rawValue === 'N/A') element.remove();
+      return;
+    }
+    const value = rawValue.replace(/N\\/A/g, '').trim();
+    if (!value || value === '-') element.remove();
+  });
+  document.querySelectorAll('.mnemo-note-placeholder').forEach(element => {
+    if (element.textContent.trim() === 'N/A') element.textContent = 'No notes yet.';
+  });
+  document.querySelectorAll('.mnemo-audio-field .replay-button').forEach(button => {
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16 8.2a5 5 0 0 1 0 7.6M18.8 5.5a8.8 8.8 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    button.setAttribute('aria-label', 'Play audio');
+    button.setAttribute('title', 'Play audio');
   });
 })();
 </script>"""
@@ -116,7 +230,7 @@ CSS = """@font-face {
   align-items: center;
   gap: 12px;
   font-family: var(--mono, monospace);
-  font-size: 0.88rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.07em;
   opacity: 0.82;
@@ -153,6 +267,71 @@ CSS = """@font-face {
   text-align: left;
 }
 .mnemo-front-content .mnemo-expression { text-align: center; }
+.mnemo-vocab-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+}
+.mnemo-vocab-simplified {
+  color: inherit;
+  font-size: 1.35rem;
+  opacity: 0.68;
+}
+.mnemo-vocab-pronunciation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 10px;
+  margin-bottom: 16px;
+  color: #bf5843;
+  font-family: var(--sans, sans-serif);
+  font-size: 1rem;
+  opacity: 0.72;
+}
+.mnemo-vocab-pronunciation [lang="zh-Bopo"] { font-size: 0.8em; }
+.mnemo-vocab-audio,
+.mnemo-example-audio {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  font-family: var(--sans, sans-serif);
+  line-height: 1;
+}
+.mnemo-audio-field .replay-button {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #4f786e;
+  vertical-align: middle;
+}
+.nightMode .mnemo-audio-field .replay-button,
+.night_mode .mnemo-audio-field .replay-button { color: #d4e2de; }
+@media (prefers-color-scheme: dark) {
+  .mnemo-audio-field .replay-button { color: #d4e2de; }
+}
+.mnemo-audio-field .replay-button svg,
+.mnemo-audio-field .replay-button img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  max-width: 14px;
+  max-height: 14px;
+}
+.mnemo-example-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .mnemo-expression rt {
   color: #bf5843;
   font-family: var(--sans, sans-serif);
@@ -186,10 +365,30 @@ CSS = """@font-face {
 .mnemo-sentence,
 .mnemo-example {
   font-family: textbook, "Noto Serif CJK TC", serif;
-  font-size: 1.4rem;
-  line-height: 1.55;
+  font-size: 1.65rem;
+  line-height: 1.6;
 }
+.mnemo-reading,
 .mnemo-translation { opacity: 0.85; }
+.mnemo-reading > .mnemo-pronunciation-toggle {
+  width: fit-content;
+  min-width: 36px;
+  color: #bf5843;
+  font-family: var(--sans, sans-serif);
+  font-size: 1rem;
+}
+.mnemo-pronunciation-values {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+.mnemo-reading p {
+  font-family: var(--sans, sans-serif);
+  font-size: 1rem;
+}
+.mnemo-reading > .mnemo-translation {
+  margin-top: 6px;
+}
 .mnemo-disclosure summary {
   cursor: pointer;
   list-style-position: inside;
@@ -204,13 +403,16 @@ CSS = """@font-face {
   letter-spacing: 0.1em;
   opacity: 0.72;
 }
+.mnemo-language-detail { margin-top: 8px; padding-left: 14px; }
+.mnemo-language-detail summary { color: #bf5843; letter-spacing: 0.04em; }
+.mnemo-language-detail p { font-family: var(--sans, sans-serif); font-size: 1rem; }
 .mnemo-footer { margin-top: 14px; padding-top: 13px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
 .mnemo-details p { font-family: var(--sans, sans-serif); }
 @media (max-width: 520px) {
   .mnemo-glyph-card { padding: 18px 16px 14px; }
   .mnemo-expression { font-size: 3rem; }
   .mnemo-definitions { grid-template-columns: 1fr; }
-  .mnemo-sentence, .mnemo-example { font-size: 1.2rem; }
+  .mnemo-sentence, .mnemo-example { font-size: 1.4rem; }
 }
 """
 
@@ -226,6 +428,24 @@ def invoke(action: str, **params: Any) -> Any:
 
 
 def main() -> None:
+    fields = invoke("modelFieldNames", modelName=MODEL_NAME)
+    for field in (
+        "vocab_simplified",
+        "vocab_zhuyin",
+        "nuance_target", "nuance_source_language", "nuance_target_language",
+        "example_sentence_pinyin", "example_sentence_zhuyin",
+        "example_sentence_pinyin_2", "example_sentence_zhuyin_2",
+        "example_sentence_pinyin_3", "example_sentence_zhuyin_3",
+        "example_sentence_4", "example_sentence_translation_4",
+        "example_sentence_pinyin_4", "example_sentence_zhuyin_4", "example_audio_4",
+        "example_sentence_5", "example_sentence_translation_5",
+        "example_sentence_pinyin_5", "example_sentence_zhuyin_5", "example_audio_5",
+        "example_sentence_6", "example_sentence_translation_6",
+        "example_sentence_pinyin_6", "example_sentence_zhuyin_6", "example_audio_6",
+        "example_audio_2", "example_audio_3",
+    ):
+        if field not in fields:
+            invoke("modelFieldAdd", modelName=MODEL_NAME, fieldName=field)
     invoke("updateModelTemplates", model={"name": MODEL_NAME, "templates": {"Card 1": {"Front": FRONT, "Back": BACK}}})
     invoke("updateModelStyling", model={"name": MODEL_NAME, "css": CSS})
     print(f"Installed mnemo preview template and styles on {MODEL_NAME}")

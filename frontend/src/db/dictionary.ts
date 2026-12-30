@@ -290,9 +290,14 @@ export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
 /**
  * Check if dictionary has been loaded.
  */
+const DICTIONARY_SOURCE_VERSION = 'cedict-2026-12-26-124830'
+
 export async function isDictLoaded(db: IDBPDatabase<MnemoDBSchema>): Promise<boolean> {
-  const loaded = await db.get('meta', 'dictLoaded');
-  return loaded === 'true';
+  const [loaded, version] = await Promise.all([
+    db.get('meta', 'dictLoaded'),
+    db.get('meta', 'dictSourceVersion'),
+  ])
+  return loaded === 'true' && version === DICTIONARY_SOURCE_VERSION
 }
 
 /**
@@ -322,6 +327,10 @@ export async function loadDictionary(
   const BATCH_SIZE = 5000;
   const total = entries.length;
   
+  if (await db.count('entries')) {
+    await db.clear('entries')
+  }
+
   for (let i = 0; i < total; i += BATCH_SIZE) {
     const batch = entries.slice(i, i + BATCH_SIZE);
     
@@ -340,8 +349,9 @@ export async function loadDictionary(
     await new Promise(r => setTimeout(r, 0));
   }
   
-  // Mark as loaded
+  // Mark the exact bundled source as loaded.
   await db.put('meta', 'true', 'dictLoaded');
+  await db.put('meta', DICTIONARY_SOURCE_VERSION, 'dictSourceVersion');
   console.log('Dictionary loaded into IndexedDB');
 }
 
