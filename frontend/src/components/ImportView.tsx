@@ -221,7 +221,6 @@ export function ImportView({ db, targetLanguage, onImport, onImportKnownWords, o
             value={pastedText}
             onChange={event => setPastedText(event.target.value)}
             placeholder={targetLanguage === 'ja' ? '日本語の文章を貼り付け…' : '貼上中文文字…'}
-            aria-label="Chinese text to analyze"
             multiline
             minRows={7}
             fullWidth
