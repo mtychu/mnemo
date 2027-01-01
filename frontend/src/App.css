@@ -6,6 +6,7 @@
   max-width: 760px;
   margin: 0 auto;
   min-height: 100vh;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   padding-top: 0;
