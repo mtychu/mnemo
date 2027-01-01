@@ -243,11 +243,17 @@
   margin-bottom: 12px;
 }
 
-.glyph-output-prompt > p:last-child {
+.glyph-output-prompt > p:not(.glyph-prompt-label) {
   margin: 0;
   color: var(--glyph-ink);
   font-size: 1.35rem;
   line-height: 1.55;
+}
+
+.glyph-output-prompt > .glyph-output-context {
+  margin-top: 10px;
+  color: var(--glyph-muted);
+  font-size: 0.92rem;
 }
 
 .glyph-output-answers {
@@ -263,8 +269,26 @@
   border-bottom: 0;
 }
 
+.glyph-output-answer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  color: var(--glyph-muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .glyph-output-answer .glyph-sentence {
   margin: 0;
+}
+
+.glyph-output-reading {
+  margin: 4px 0 0;
+  color: var(--glyph-coral);
+  font-family: var(--sans);
+  font-size: 0.9rem;
 }
 
 .glyph-output-nuance {

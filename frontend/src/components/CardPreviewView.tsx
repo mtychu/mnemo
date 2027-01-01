@@ -7,6 +7,7 @@ import type { ExampleResponse } from '../api/enrichment'
 import { completeCardForSync, getAllCards, syncCardToAnki, syncReadyCardsToAnki, type Card, type CardSyncProgress, type CardSyncState } from '../db/cards'
 import { useSpeech } from '../api/useSpeech'
 import { ShortcutHint, useShortcut } from '../shortcuts'
+import { targetLanguages } from '../languages'
 import './CardPreviewView.css'
 
 interface CardPreviewViewProps {
@@ -46,17 +47,24 @@ function DraftCardPreview({ card }: { card: Card }) {
   const targetDefinitions = card.targetDefinitions?.length ? card.targetDefinitions : card.definitions
   const sourceDefinitions = card.sourceDefinitions ?? []
   const sourceNuance = card.nuanceTranslations?.en ?? card.nuance
-  const targetNuance = card.language === 'zh' ? card.nuanceTranslations?.zh : undefined
+  const targetNuance = card.nuanceTranslations?.[card.language]
   const targetLanguage = card.language.toUpperCase()
+  const htmlLang = targetLanguages[card.language].htmlLang
 
   return (
     <div className="card-sync-preview">
       <div className="card-sync-preview-topline">
         <span>#{card.frequencyRank ?? 'N/A'}</span>
-        <span>{card.language.toUpperCase()} · GLYPH</span>
+        <span>{card.language.toUpperCase()} · {card.cardMode === 'output' ? 'OUTPUT' : 'GLYPH'}</span>
       </div>
-      <div className="card-sync-preview-vocab">
-        <span lang="zh-Hant">{card.word}</span>
+      {card.cardMode === 'output' ? (
+        <div className="card-sync-output-prompt">
+          <span>I'D LIKE TO SAY...</span>
+          <p>{card.outputPrompt || card.word}</p>
+          {card.context && <small>{card.context}</small>}
+        </div>
+      ) : <div className="card-sync-preview-vocab">
+        <span lang={htmlLang}>{card.word}</span>
         {card.simplified !== card.traditional && <small lang="zh-Hans">{card.simplified}</small>}
         <IconButton
           size="small"
@@ -67,12 +75,12 @@ function DraftCardPreview({ card }: { card: Card }) {
         >
           {loadingText === card.word ? '…' : <Volume2 size={18} aria-hidden="true" />}
         </IconButton>
-      </div>
-      <div className="card-sync-preview-reading">
+      </div>}
+      {card.cardMode !== 'output' && <div className="card-sync-preview-reading">
         <span>{card.pinyin || 'No reading'}</span>
         {card.zhuyin && <span lang="zh-Bopo">{card.zhuyin}</span>}
-      </div>
-      <div className="card-sync-preview-definitions">
+      </div>}
+      {card.cardMode !== 'output' && <div className="card-sync-preview-definitions">
         {sourceDefinitions.length > 0 && (
           <section>
             <span>Source language</span>
@@ -82,16 +90,16 @@ function DraftCardPreview({ card }: { card: Card }) {
         {targetDefinitions.length > 0 && (
           <section>
             <span>Target language</span>
-            <p lang="zh-Hant">{targetDefinitions.join('; ')}</p>
+            <p lang={htmlLang}>{targetDefinitions.join('; ')}</p>
           </section>
         )}
-      </div>
+      </div>}
       {examples.length > 0 && (
         <div className="card-sync-preview-examples">
           {examples.slice(0, 6).map((example, index) => (
             <section key={`${example.sentence}-${index}`}>
               <div className="card-sync-preview-example-heading">
-                <span>Example {index + 1}</span>
+                <span>{card.cardMode === 'output' ? 'Response' : 'Example'} {index + 1}</span>
                 {index === 0 && (
                   <IconButton
                     size="small"
@@ -104,7 +112,7 @@ function DraftCardPreview({ card }: { card: Card }) {
                   </IconButton>
                 )}
               </div>
-              <p lang="zh-Hant">{example.sentence}</p>
+              <p lang={htmlLang}>{example.sentence}</p>
               <Accordion className="card-sync-example-pronunciation" disableGutters elevation={0}>
                 <AccordionSummary expandIcon={<ChevronDown size={15} aria-hidden="true" />} aria-label={`Pronunciation and translation for ${example.sentence}`}>
                   ㄅ
@@ -135,7 +143,7 @@ function DraftCardPreview({ card }: { card: Card }) {
       {targetNuance && (
         <Accordion className="card-sync-preview-note card-sync-language-nuance" disableGutters elevation={0}>
           <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>Nuance · {targetLanguage}</AccordionSummary>
-          <AccordionDetails><p lang={card.language === 'zh' ? 'zh-Hant' : undefined}>{targetNuance}</p></AccordionDetails>
+          <AccordionDetails><p lang={htmlLang}>{targetNuance}</p></AccordionDetails>
         </Accordion>
       )}
       <section className="card-sync-preview-context"><span>Notes</span><p>{card.userNotes || 'No notes yet.'}</p></section>
@@ -346,7 +354,7 @@ export function CardPreviewView({ db, syncProgress = [], syncMessage, onBack }: 
                 <div className="card-sync-history-list">
                   {(batchProgress.length ? batchProgress : syncProgress).map(item => (
                     <div className={`card-sync-history-item is-${item.state}`} key={item.id}>
-                      <span lang="zh-Hant">{item.word}</span>
+                      <span>{item.word}</span>
                       <span>{item.state}{item.operation ? ` · ${item.operation}` : ''}</span>
                       {item.message && <small>{item.message}</small>}
                     </div>

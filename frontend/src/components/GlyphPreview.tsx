@@ -19,6 +19,8 @@ interface ReadingPart {
 
 interface OutputAnswer {
   parts: ReadingPart[]
+  translation: string
+  reading: string
   nuance: string
 }
 
@@ -72,6 +74,7 @@ interface GlyphNoteFields {
   cloze_inside: string
   cloze_after: string
   context: string
+  output_prompt: string
 }
 
 interface ExampleSample {
@@ -156,7 +159,8 @@ const samples: Record<Language, CardSample> = {
       cloze_before: '這家咖啡店的價格很',
       cloze_inside: '實惠',
       cloze_after: '。',
-      context: 'This coffee shop is cheap.',
+      context: 'Ordering at a café and finishing the order.',
+      output_prompt: 'That’s it for now.',
     },
     expressionParts: [{ text: '便宜', reading: 'piányi' }],
     examples: [
@@ -228,6 +232,8 @@ const samples: Record<Language, CardSample> = {
           { text: '便宜', reading: 'piányi' },
           { text: '。' },
         ],
+        translation: 'Coffee at this shop is inexpensive.',
+        reading: 'zhè jiā kā fēi diàn hěn piányi',
         nuance: 'Direct and conversational.',
       },
       {
@@ -242,6 +248,8 @@ const samples: Record<Language, CardSample> = {
           { text: '實惠', reading: 'shí huì' },
           { text: '。' },
         ],
+        translation: 'This coffee shop’s prices are reasonable.',
+        reading: 'zhè jiā kā fēi diàn de jià gé hěn shí huì',
         nuance: 'More positive: the prices are good value.',
       },
     ],
@@ -299,7 +307,8 @@ const samples: Record<Language, CardSample> = {
       cloze_before: 'この店は値段が',
       cloze_inside: '手頃',
       cloze_after: 'です。',
-      context: 'This coffee shop is cheap.',
+      context: 'Ordering at a café and finishing the order.',
+      output_prompt: 'That’s it for now.',
     },
     expressionParts: [{ text: '安', reading: 'やす' }, { text: 'い' }],
     examples: [
@@ -360,6 +369,8 @@ const samples: Record<Language, CardSample> = {
           { text: '安', reading: 'やす' },
           { text: 'い。' },
         ],
+        translation: 'This coffee shop is inexpensive.',
+        reading: 'このきっさてんはやすい。',
         nuance: 'Direct and conversational.',
       },
       {
@@ -372,6 +383,8 @@ const samples: Record<Language, CardSample> = {
           { text: '手頃', reading: 'てごろ' },
           { text: 'だ。' },
         ],
+        translation: 'This shop’s prices are reasonable.',
+        reading: 'このみせはねだんがてごろだ。',
         nuance: 'Emphasizes that the price is reasonable.',
       },
     ],
@@ -384,11 +397,66 @@ const templates: Array<{ id: CardTemplate; label: string }> = [
   { id: 'output', label: 'Output' },
 ]
 
+const japaneseReadingFields = [
+  'index', 'vocab', 'vocab_reading', 'source_language_definition', 'target_language_definition',
+  'part_of_speech', 'vocab_ruby', 'example_sentence', 'example_sentence_translation',
+  'example_sentence_2', 'example_sentence_translation_2', 'example_sentence_3',
+  'example_sentence_translation_3', 'vocab_audio', 'example_audio', 'note_short', 'note_full',
+  'cloze_before', 'cloze_inside', 'cloze_after', 'context', 'example_sentence_reading',
+  'example_sentence_reading_2', 'example_sentence_reading_3', 'example_sentence_reading_4',
+  'example_sentence_reading_5', 'example_sentence_reading_6', 'example_sentence_4',
+  'example_sentence_translation_4', 'example_audio_4', 'example_sentence_5',
+  'example_sentence_translation_5', 'example_audio_5', 'example_sentence_6',
+  'example_sentence_translation_6', 'example_audio_6', 'example_audio_2', 'example_audio_3',
+]
+
+function previewFields(sample: CardSample, language: Language, template: CardTemplate): Record<string, string> {
+  if (template === 'output') {
+    const fields: Record<string, string> = {
+      index: sample.fields.index,
+      part_of_speech: sample.fields.part_of_speech,
+      output_prompt: sample.fields.output_prompt,
+      context: sample.fields.context,
+      note_full: sample.fields.note_full,
+    }
+    for (let index = 0; index < 3; index += 1) {
+      const suffix = index === 0 ? '' : `_${index + 1}`
+      const sentence = index < sample.outputAnswers.length
+        ? sample.outputAnswers[index].parts.map(part => part.text).join('')
+        : 'N/A'
+      fields[`example_sentence${suffix}`] = sentence
+      fields[`example_sentence_translation${suffix}`] = sample.outputAnswers[index]?.translation ?? 'N/A'
+      fields[language === 'ja' ? `example_sentence_reading${suffix}` : `example_sentence_pinyin${suffix}`] = sample.outputAnswers[index]?.reading ?? 'N/A'
+      fields[`example_audio${suffix}`] = index === 0 ? sample.fields.example_audio : 'N/A'
+      fields[`example_nuance${suffix}`] = sample.outputAnswers[index]?.nuance ?? 'N/A'
+      if (language === 'zh') fields[`example_sentence_zhuyin${suffix}`] = 'N/A'
+    }
+    return fields
+  }
+
+  const fields = { ...sample.fields } as Record<string, string>
+  delete fields.output_prompt
+  if (language === 'ja') {
+    const readingFields: Record<string, string> = { ...fields }
+    sample.examples.forEach((example, index) => {
+      const suffix = index === 0 ? '' : `_${index + 1}`
+      readingFields[`example_sentence${suffix}`] = example.parts.map(part => part.text).join('')
+      readingFields[`example_sentence_translation${suffix}`] = example.translation
+      readingFields[`example_sentence_reading${suffix}`] = example.parts.map(part => part.reading ?? part.text).join('')
+      if (index > 0) readingFields[`example_audio${suffix}`] = 'N/A'
+    })
+    return Object.fromEntries(japaneseReadingFields.map(field => [field, readingFields[field] ?? 'N/A']))
+  }
+  return fields
+}
+
 export function GlyphPreview({ onBack }: GlyphPreviewProps) {
   const [face, setFace] = useState<CardFace>('front')
   const [template, setTemplate] = useState<CardTemplate>('reading')
   const [language, setLanguage] = useState<Language>('zh')
   const sample = samples[language]
+  const visibleExamples = sample.examples
+  const visibleFields = previewFields(sample, language, template)
 
   const selectTemplate = (nextTemplate: CardTemplate) => {
     setTemplate(nextTemplate)
@@ -408,7 +476,7 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
         </Button>
         <p className="glyph-kicker">GLYPH / CARD STUDY</p>
         <h1>{sample.languageName} {templates.find(item => item.id === template)?.label}</h1>
-        <p className="glyph-subtitle">Reading reflects live glyph-zh · Listening and Output are future card designs</p>
+        <p className="glyph-subtitle">Reading and Output mirror the live Chinese and Japanese Glyph models · Listening remains a future design</p>
       </header>
 
       <div className="glyph-control-group glyph-template-group">
@@ -494,7 +562,8 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
             {template === 'output' && (
               <div className="glyph-output-prompt">
                 <p className="glyph-prompt-label">EXPRESS THIS IN {sample.languageLabel}</p>
-                <p lang="en">{sample.fields.context}</p>
+                <p lang="en">{sample.fields.output_prompt}</p>
+                <p className="glyph-output-context" lang="en">{sample.fields.context}</p>
               </div>
             )}
           </div>
@@ -505,15 +574,18 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
                 <span className="glyph-section-label">SAMPLE RESPONSES</span>
                 {sample.outputAnswers.map((answer, answerIndex) => (
                   <div className="glyph-output-answer" key={answerIndex}>
+                    <div className="glyph-output-answer-heading"><span>{String(answerIndex + 1).padStart(2, '0')}</span></div>
                     <p lang={sample.htmlLanguage} className="glyph-sentence glyph-ruby">
                       {renderAnnotatedText(answer.parts, sample.readingPresentation === 'ruby')}
                     </p>
+                    <p className="glyph-output-reading" lang={sample.htmlLanguage}>{answer.reading}</p>
                     <p className="glyph-output-nuance">{answer.nuance}</p>
+                    <Accordion className="glyph-example-translation" disableGutters elevation={0}>
+                      <AccordionSummary expandIcon={<ChevronDown size={14} aria-hidden="true" />}>TRANSLATION</AccordionSummary>
+                      <AccordionDetails><p>{answer.translation}</p></AccordionDetails>
+                    </Accordion>
                   </div>
                 ))}
-                <p className="glyph-cloze-result">
-                  {sample.fields.cloze_before}<strong>{sample.fields.cloze_inside}</strong>{sample.fields.cloze_after}
-                </p>
               </div>
             ) : (
               <>
@@ -547,7 +619,7 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
                   </div>
                 </div>
                 <div className="glyph-examples">
-                  {sample.examples.map((example, exampleIndex) => (
+                  {visibleExamples.map((example, exampleIndex) => (
                     <div className="glyph-example" key={exampleIndex}>
                       <span className="glyph-section-label">EXAMPLE {exampleIndex + 1}</span>
                       <p lang={sample.htmlLanguage} className="glyph-sentence glyph-ruby">
@@ -605,14 +677,14 @@ export function GlyphPreview({ onBack }: GlyphPreviewProps) {
       </section>
 
       <p className="glyph-preview-note">
-        Reading mirrors the live glyph-zh card. Listening and Output are retained as future designs.
+        Reading and Output mirror the live Glyph models. Listening is retained as a future design.
       </p>
 
       <Accordion className="glyph-fields-panel" defaultExpanded disableGutters>
-        <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>Sample note data · {Object.keys(sample.fields).length} populated fields</AccordionSummary>
+        <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden="true" />}>Sample note data · {Object.keys(visibleFields).length} model fields</AccordionSummary>
         <AccordionDetails>
           <dl>
-            {Object.entries(sample.fields).map(([fieldName, value]) => (
+            {Object.entries(visibleFields).map(([fieldName, value]) => (
               <div className="glyph-field-row" key={fieldName}>
                 <dt>{fieldName}</dt>
                 <dd>{value}</dd>

@@ -6,6 +6,13 @@ from urllib.request import Request, urlopen
 
 ANKI_URL = "http://localhost:8765"
 MODEL_NAME = "glyph-zh"
+OUTPUT_MODEL_NAME = "glyph-zh-output"
+OUTPUT_FIELDS = [
+    "index", "part_of_speech", "output_prompt", "context", "note_full",
+    "example_sentence", "example_sentence_translation", "example_sentence_pinyin", "example_sentence_zhuyin", "example_audio", "example_nuance",
+    "example_sentence_2", "example_sentence_translation_2", "example_sentence_pinyin_2", "example_sentence_zhuyin_2", "example_audio_2", "example_nuance_2",
+    "example_sentence_3", "example_sentence_translation_3", "example_sentence_pinyin_3", "example_sentence_zhuyin_3", "example_audio_3", "example_nuance_3",
+]
 
 FRONT = """<div class="mnemo-glyph-card mnemo-glyph-front">
   <div class="mnemo-topline">
@@ -203,6 +210,76 @@ BACK = """<div class="mnemo-glyph-card">
     button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16 8.2a5 5 0 0 1 0 7.6M18.8 5.5a8.8 8.8 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
     button.setAttribute('aria-label', 'Play audio');
     button.setAttribute('title', 'Play audio');
+  });
+})();
+</script>"""
+
+OUTPUT_FRONT = """<div class="mnemo-glyph-card mnemo-output-card mnemo-glyph-front">
+  <div class="mnemo-topline">
+    <span>#{{index}}</span>
+    <span class="mnemo-optional">{{part_of_speech}}</span>
+    <span>ZH · OUTPUT</span>
+  </div>
+  <div class="mnemo-front-content mnemo-output-front-content">
+    <span class="mnemo-kicker">EXPRESS THIS IN ZH</span>
+    <p class="mnemo-output-prompt">{{output_prompt}}</p>
+    <p class="mnemo-output-context mnemo-optional">{{context}}</p>
+  </div>
+  <div class="mnemo-footer"><span>01 / PROMPT</span><span>MNEMO × GLYPH</span></div>
+</div>"""
+
+OUTPUT_BACK = """<div class="mnemo-glyph-card mnemo-output-card">
+  <div class="mnemo-topline">
+    <span>#{{index}}</span>
+    <span class="mnemo-optional">{{part_of_speech}}</span>
+    <span>ZH · OUTPUT</span>
+  </div>
+  <div class="mnemo-back-content mnemo-output-back-content">
+    <div class="mnemo-output-answer-group">
+      <span class="mnemo-section-label">SAMPLE RESPONSES</span>
+      <section class="mnemo-output-answer mnemo-optional">
+        <div class="mnemo-example-heading"><span class="mnemo-output-rank">01</span><span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio}}</span></div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence}}</p>
+        <div class="mnemo-pronunciation-values mnemo-optional"><p>{{example_sentence_pinyin}}</p><p lang="zh-Bopo">{{example_sentence_zhuyin}}</p></div>
+        <p class="mnemo-output-nuance mnemo-optional">{{example_nuance}}</p>
+      </section>
+      <section class="mnemo-output-answer mnemo-optional">
+        <div class="mnemo-example-heading"><span class="mnemo-output-rank">02</span><span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_2}}</span></div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_2}}</p>
+        <div class="mnemo-pronunciation-values mnemo-optional"><p>{{example_sentence_pinyin_2}}</p><p lang="zh-Bopo">{{example_sentence_zhuyin_2}}</p></div>
+        <p class="mnemo-output-nuance mnemo-optional">{{example_nuance_2}}</p>
+      </section>
+      <section class="mnemo-output-answer mnemo-optional">
+        <div class="mnemo-example-heading"><span class="mnemo-output-rank">03</span><span class="mnemo-example-audio mnemo-audio-field mnemo-optional" data-audio-field>{{example_audio_3}}</span></div>
+        <p class="mnemo-sentence" lang="zh-Hant">{{example_sentence_3}}</p>
+        <div class="mnemo-pronunciation-values mnemo-optional"><p>{{example_sentence_pinyin_3}}</p><p lang="zh-Bopo">{{example_sentence_zhuyin_3}}</p></div>
+        <p class="mnemo-output-nuance mnemo-optional">{{example_nuance_3}}</p>
+      </section>
+    </div>
+    <section class="mnemo-context mnemo-optional"><span class="mnemo-section-label">CONTEXT</span><p>{{context}}</p></section>
+    <details class="mnemo-disclosure mnemo-details"><summary class="mnemo-section-label">NOTES</summary><p class="mnemo-note-placeholder">{{note_full}}</p></details>
+  </div>
+  <div class="mnemo-footer"><span>02 / ANSWER</span><span>MNEMO × GLYPH</span></div>
+</div>
+<script>
+(() => {
+  [...document.querySelectorAll('.mnemo-optional')].reverse().forEach(element => {
+    if (!element.isConnected) return;
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll('.mnemo-section-label').forEach(label => label.remove());
+    const rawValue = (copy.textContent || '').trim();
+    if (element.hasAttribute('data-audio-field')) {
+      if (rawValue === 'N/A') element.remove();
+      return;
+    }
+    const value = rawValue.replace(/N\\/A/g, '').trim();
+    if (!value) element.remove();
+  });
+  document.querySelectorAll('.mnemo-note-placeholder').forEach(element => {
+    if (element.textContent.trim() === 'N/A') element.textContent = 'No notes yet.';
+  });
+  document.querySelectorAll('.mnemo-audio-field .replay-button').forEach(button => {
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16 8.2a5 5 0 0 1 0 7.6M18.8 5.5a8.8 8.8 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   });
 })();
 </script>"""
@@ -408,6 +485,29 @@ CSS = """@font-face {
 .mnemo-language-detail p { font-family: var(--sans, sans-serif); font-size: 1rem; }
 .mnemo-footer { margin-top: 14px; padding-top: 13px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
 .mnemo-details p { font-family: var(--sans, sans-serif); }
+.mnemo-output-front-content { text-align: center; }
+.mnemo-output-prompt {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 18px 20px;
+  border-left: 3px solid #bf5843;
+  font-family: var(--sans, sans-serif);
+  font-size: 1.55rem;
+  line-height: 1.45;
+  text-align: left;
+}
+.mnemo-output-context {
+  margin: 12px auto 0;
+  max-width: 520px;
+  font-family: var(--sans, sans-serif);
+  font-size: 0.95rem;
+  opacity: 0.72;
+}
+.mnemo-output-answer-group { display: grid; gap: 10px; margin-top: 6px; }
+.mnemo-output-answer { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.mnemo-output-answer:last-child { border-bottom: 0; }
+.mnemo-output-rank { font-family: var(--mono, monospace); font-size: 0.72rem; opacity: 0.72; }
+.mnemo-output-nuance { color: inherit; font-family: var(--sans, sans-serif); font-size: 0.95rem; opacity: 0.78; }
 @media (max-width: 520px) {
   .mnemo-glyph-card { padding: 18px 16px 14px; }
   .mnemo-expression { font-size: 3rem; }
@@ -448,7 +548,24 @@ def main() -> None:
             invoke("modelFieldAdd", modelName=MODEL_NAME, fieldName=field)
     invoke("updateModelTemplates", model={"name": MODEL_NAME, "templates": {"Card 1": {"Front": FRONT, "Back": BACK}}})
     invoke("updateModelStyling", model={"name": MODEL_NAME, "css": CSS})
-    print(f"Installed mnemo preview template and styles on {MODEL_NAME}")
+
+    output_template = {"Output 1": {"Front": OUTPUT_FRONT, "Back": OUTPUT_BACK}}
+    if OUTPUT_MODEL_NAME not in invoke("modelNames"):
+        invoke("createModel", modelName=OUTPUT_MODEL_NAME, inOrderFields=OUTPUT_FIELDS, css=CSS, cardTemplates=[{"Name": "Output 1", "Front": OUTPUT_FRONT, "Back": OUTPUT_BACK}], isCloze=False)
+    else:
+        existing_output_fields = invoke("modelFieldNames", modelName=OUTPUT_MODEL_NAME)
+        if set(existing_output_fields) != set(OUTPUT_FIELDS):
+            notes = invoke("findNotes", query=f'note:"{OUTPUT_MODEL_NAME}"')
+            if notes:
+                raise RuntimeError(f"Refusing to resize non-empty {OUTPUT_MODEL_NAME}.")
+            for field in existing_output_fields:
+                if field not in OUTPUT_FIELDS:
+                    invoke("modelFieldRemove", modelName=OUTPUT_MODEL_NAME, fieldName=field)
+            if set(invoke("modelFieldNames", modelName=OUTPUT_MODEL_NAME)) != set(OUTPUT_FIELDS):
+                raise RuntimeError(f"Unable to reduce {OUTPUT_MODEL_NAME} to its three-response fields.")
+        invoke("updateModelTemplates", model={"name": OUTPUT_MODEL_NAME, "templates": output_template})
+        invoke("updateModelStyling", model={"name": OUTPUT_MODEL_NAME, "css": CSS})
+    print(f"Installed mnemo preview templates and styles on {MODEL_NAME} and {OUTPUT_MODEL_NAME}")
 
 
 if __name__ == "__main__":

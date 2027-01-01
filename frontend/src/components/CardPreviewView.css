@@ -281,6 +281,38 @@
   font-size: 0.68rem;
 }
 
+.card-sync-output-prompt {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 18px 20px;
+  border-left: 3px solid var(--accent);
+  text-align: left;
+}
+
+.card-sync-output-prompt > span {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.card-sync-output-prompt p {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+
+.card-sync-output-prompt small {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
 .card-sync-preview-vocab {
   display: flex;
   align-items: baseline;
