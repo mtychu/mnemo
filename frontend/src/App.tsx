@@ -221,6 +221,9 @@ function AppContent({ view, setView, goBack, targetLanguage, sourceLanguage, onT
   const [modeDirection, setModeDirection] = useState<'up' | 'down'>('down')
   const [languageDirection, setLanguageDirection] = useState<'left' | 'right'>('right')
   const [motionAxis, setMotionAxis] = useState<'language' | 'mode'>('mode')
+  const [transitionPhase, setTransitionPhase] = useState<'idle' | 'exit' | 'enter'>('idle')
+  const [pendingLanguage, setPendingLanguage] = useState<TargetLanguage | null>(null)
+  const [pendingMode, setPendingMode] = useState<'lookup' | 'output' | null>(null)
   const [results, setResults] = useState<DictEntry[]>([])
   const [reverseLookupLoading, setReverseLookupLoading] = useState(false)
   const [reverseLookupError, setReverseLookupError] = useState<string | null>(null)
@@ -241,20 +244,56 @@ function AppContent({ view, setView, goBack, targetLanguage, sourceLanguage, onT
   const nextTargetLanguage = targetLanguageCodes[(targetLanguageCodes.indexOf(targetLanguage) + 1) % targetLanguageCodes.length]
 
   const switchHomeMode = () => {
+    if (transitionPhase !== 'idle') return
+    const nextMode = homeMode === 'lookup' ? 'output' : 'lookup'
     setMotionAxis('mode')
-    setModeDirection(homeMode === 'lookup' ? 'up' : 'down')
-    setHomeMode(previous => previous === 'lookup' ? 'output' : 'lookup')
-    setSelectedEntry(null)
-    setResults([])
-    inputRef.current?.focus()
+    setModeDirection(nextMode === 'output' ? 'up' : 'down')
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setHomeMode(nextMode)
+      setSelectedEntry(null)
+      setResults([])
+      inputRef.current?.focus()
+      return
+    }
+    setPendingMode(nextMode)
+    setTransitionPhase('exit')
   }
 
   const switchTargetLanguage = (language: TargetLanguage) => {
+    if (transitionPhase !== 'idle') return
     setMotionAxis('language')
     setLanguageDirection(language === 'ja' ? 'left' : 'right')
-    setSwitchingLanguage(true)
-    setResults([])
-    onTargetLanguageChange(language)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setSwitchingLanguage(true)
+      setResults([])
+      onTargetLanguageChange(language)
+      return
+    }
+    setPendingLanguage(language)
+    setTransitionPhase('exit')
+  }
+
+  const completeTransition = () => {
+    if (transitionPhase === 'exit') {
+      if (pendingLanguage) {
+        setSwitchingLanguage(true)
+        setResults([])
+        onTargetLanguageChange(pendingLanguage)
+      }
+      if (pendingMode) {
+        setHomeMode(pendingMode)
+        setSelectedEntry(null)
+        setResults([])
+      }
+      setTransitionPhase('enter')
+      return
+    }
+    if (transitionPhase === 'enter') {
+      setTransitionPhase('idle')
+      setPendingLanguage(null)
+      setPendingMode(null)
+      inputRef.current?.focus()
+    }
   }
 
   useShortcut('homeVocabulary', () => setView('import'), view === 'lookup')
@@ -750,9 +789,11 @@ function AppContent({ view, setView, goBack, targetLanguage, sourceLanguage, onT
       </header>
       
       <div
-        className={`search-container home-search-shell is-${homeMode} enter-${modeDirection} language-enter-${languageDirection}`}
+        className={`search-container home-search-shell is-${homeMode} transition-${transitionPhase} transition-${modeDirection} language-transition-${languageDirection}`}
         data-motion={motionAxis}
-        key={`${targetLanguage}:${homeMode}`}
+        onAnimationEnd={event => {
+          if (event.target === event.currentTarget) completeTransition()
+        }}
       >
         {switchingLanguage && (
           <div className="home-language-loading" role="status">
@@ -806,9 +847,8 @@ function AppContent({ view, setView, goBack, targetLanguage, sourceLanguage, onT
       </div>
 
       <nav
-        className={`home-path-actions home-language-actions language-enter-${languageDirection}`}
+        className={`home-path-actions home-language-actions transition-${transitionPhase} language-transition-${languageDirection}`}
         data-motion={motionAxis}
-        key={`workflow-actions:${targetLanguage}`}
         aria-label="Mnemo workflows"
       >
         <Button variant="outlined" onClick={() => setView('import')} startIcon={<Upload size={17} aria-hidden="true" />}>
