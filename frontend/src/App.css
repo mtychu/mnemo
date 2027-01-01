@@ -422,14 +422,14 @@ header h1 {
   overflow: hidden;
 }
 
-.home-search-shell[data-motion='mode'].enter-down { animation: home-mode-enter-down 800ms cubic-bezier(.2, 0, 0, 1) both; }
-.home-search-shell[data-motion='mode'].enter-up { animation: home-mode-enter-up 800ms cubic-bezier(.2, 0, 0, 1) both; }
-.home-search-shell.language-enter-left { --language-offset: 18px; }
-.home-search-shell.language-enter-right { --language-offset: -18px; }
-.home-search-shell[data-motion='language'] { animation: home-language-enter 800ms cubic-bezier(.2, 0, 0, 1) both; }
-.home-language-actions.language-enter-left { --language-offset: 18px; }
-.home-language-actions.language-enter-right { --language-offset: -18px; }
-.home-language-actions[data-motion='language'] { animation: home-language-enter 800ms cubic-bezier(.2, 0, 0, 1) both; }
+.home-search-shell[data-motion='mode'].enter-down { animation: home-mode-enter-down 800ms cubic-bezier(.4, 0, .2, 1) both; }
+.home-search-shell[data-motion='mode'].enter-up { animation: home-mode-enter-up 800ms cubic-bezier(.4, 0, .2, 1) both; }
+.home-search-shell.language-enter-left { --language-offset: 42px; }
+.home-search-shell.language-enter-right { --language-offset: -42px; }
+.home-search-shell[data-motion='language'] { animation: home-language-enter 800ms cubic-bezier(.4, 0, .2, 1) both; }
+.home-language-actions.language-enter-left { --language-offset: 42px; }
+.home-language-actions.language-enter-right { --language-offset: -42px; }
+.home-language-actions[data-motion='language'] { animation: home-language-enter 800ms cubic-bezier(.4, 0, .2, 1) both; }
 
 .home-search-shell.is-output .search-input .MuiOutlinedInput-root {
   border-left: 3px solid var(--accent);
@@ -447,17 +447,17 @@ header h1 {
 }
 
 @keyframes home-mode-enter-down {
-  from { transform: translateY(-8px); opacity: 0.35; }
+  from { transform: translateY(-24px); opacity: 0.25; }
   to { transform: translateY(0); opacity: 1; }
 }
 
 @keyframes home-mode-enter-up {
-  from { transform: translateY(8px); opacity: 0.35; }
+  from { transform: translateY(24px); opacity: 0.25; }
   to { transform: translateY(0); opacity: 1; }
 }
 
 @keyframes home-language-enter {
-  from { transform: translateX(var(--language-offset)); opacity: 0.35; }
+  from { transform: translateX(var(--language-offset)); opacity: 0.25; }
   to { transform: translateX(0); opacity: 1; }
 }
 
