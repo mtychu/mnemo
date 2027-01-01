@@ -85,6 +85,13 @@
   min-width: 0;
 }
 
+.word-display-simplified {
+  color: var(--text-muted);
+  font-size: 0.48em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .word-context {
   font-size: 1rem;
   color: var(--text-muted);
@@ -644,10 +651,17 @@
   background: var(--bg);
 }
 
+.review-page-toolbar {
+  width: min(100%, 880px);
+  margin: 0 auto 0;
+  padding: 28px 28px 0;
+  box-sizing: border-box;
+}
+
 .review-shell {
   width: min(100%, 880px);
   margin: 0 auto;
-  padding: 40px 28px 40px;
+  padding: 14px 28px 40px;
   box-sizing: border-box;
 }
 
@@ -1029,27 +1043,27 @@
   font-size: 0.8rem;
 }
 
-.review-view .reveal-details.MuiAccordion-root {
+.reveal-details.MuiAccordion-root {
   margin: 6px 0 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.review-view .reveal-details .MuiAccordionSummary-root {
+.reveal-details .MuiAccordionSummary-root {
   width: fit-content;
   min-height: 34px;
   padding: 0;
   color: var(--text-muted);
 }
 
-.review-view .reveal-details .MuiAccordionSummary-content {
+.reveal-details .MuiAccordionSummary-content {
   margin: 5px 0;
   font-size: 0.78rem;
   font-weight: 600;
 }
 
-.review-view .reveal-details .MuiAccordionDetails-root {
+.reveal-details .MuiAccordionDetails-root {
   padding: 0;
 }
 
@@ -1535,7 +1549,7 @@
     justify-content: space-between;
     width: min(100%, 880px);
     margin: 0 auto;
-    padding: 8px 28px 0;
+    padding: 8px 68px 0 28px;
     box-sizing: border-box;
   }
 
@@ -1610,9 +1624,13 @@
 }
 
 @media (max-width: 600px) {
+  .review-page-toolbar {
+    padding: 22px 18px 0;
+  }
+
   .review-mobile-tools {
     padding-left: 18px;
-    padding-right: 18px;
+    padding-right: 62px;
   }
 
   .review-side-panel {

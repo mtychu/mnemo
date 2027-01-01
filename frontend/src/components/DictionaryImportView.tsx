@@ -1,15 +1,18 @@
 import { useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Languages } from 'lucide-react'
 import { Button, IconButton } from '@mui/material'
+import type { TargetLanguage } from '../languages'
+import { targetLanguages } from '../languages'
 import './ImportView.css'
 
 interface DictionaryImportViewProps {
+  targetLanguage: TargetLanguage
   onImportDictionary: (file: File) => Promise<number>
   onImportWiktionaryDictionary: (file: File) => Promise<number>
   onBack: () => void
 }
 
-export function DictionaryImportView({ onImportDictionary, onImportWiktionaryDictionary, onBack }: DictionaryImportViewProps) {
+export function DictionaryImportView({ targetLanguage, onImportDictionary, onImportWiktionaryDictionary, onBack }: DictionaryImportViewProps) {
   const dictionaryInputRef = useRef<HTMLInputElement>(null)
   const wiktionaryInputRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('')
@@ -34,11 +37,13 @@ export function DictionaryImportView({ onImportDictionary, onImportWiktionaryDic
         <IconButton className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
         </IconButton>
-        <h1>Import Dictionaries</h1>
+        <h1>{targetLanguages[targetLanguage].name} dictionaries</h1>
       </header>
 
       <div className="import-content">
-        <p className="instructions">Add optional monolingual, grammatical, or POS dictionary data to the local lookup database.</p>
+        <p className="instructions">{targetLanguage === 'zh'
+          ? 'Add optional monolingual, grammatical, or POS dictionary data to the Chinese lookup database.'
+          : 'Japanese uses the bundled JMdict dictionary. No optional Japanese dictionary import is available yet.'}</p>
 
         <input
           ref={dictionaryInputRef}
@@ -51,14 +56,16 @@ export function DictionaryImportView({ onImportDictionary, onImportWiktionaryDic
           }}
           style={{ display: 'none' }}
         />
-        <div className="import-source-actions" aria-label="Dictionary sources">
-          <Button variant="outlined" onClick={() => dictionaryInputRef.current?.click()} disabled={importing} startIcon={<BookOpen size={16} aria-hidden="true" />}>
-            Import MOE dictionary
-          </Button>
-          <Button variant="outlined" onClick={() => wiktionaryInputRef.current?.click()} disabled={importing} startIcon={<Languages size={16} aria-hidden="true" />}>
-            Import Wiktionary senses
-          </Button>
-        </div>
+        {targetLanguage === 'zh' && (
+          <div className="import-source-actions" aria-label="Chinese dictionary sources">
+            <Button variant="outlined" onClick={() => dictionaryInputRef.current?.click()} disabled={importing} startIcon={<BookOpen size={16} aria-hidden="true" />}>
+              Import MOE dictionary
+            </Button>
+            <Button variant="outlined" onClick={() => wiktionaryInputRef.current?.click()} disabled={importing} startIcon={<Languages size={16} aria-hidden="true" />}>
+              Import Wiktionary senses
+            </Button>
+          </div>
+        )}
 
         <input
           ref={wiktionaryInputRef}

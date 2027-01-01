@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Volume2, X } from 'lucide-react'
-import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, Dialog, FormControlLabel, IconButton, Radio, TextField } from '@mui/material'
+import { ArrowLeft, ChevronRight, Volume2 } from 'lucide-react'
+import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, FormControlLabel, IconButton, Radio, TextField } from '@mui/material'
 import { addKnownWord, getKnownWordEntry, removeKnownWord, type DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import { getEnrichment, type ExampleResponse } from '../api/enrichment'
 import { getChineseFrequencyRank } from '../api/frequency'
-import { getChinesePronunciation, getSentencePronunciations } from '../api/pronunciation'
+import { getPronunciation, getSentencePronunciations } from '../api/pronunciation'
+import type { SourceLanguage, TargetLanguage } from '../languages'
+import { sourceLanguageNames, targetLanguages } from '../languages'
 import { useSpeech } from '../api/useSpeech'
 import { saveCard, createCardFromEntry, getCardForEntry } from '../db/cards'
 import { markSelectedExampleWordsKnown } from '../db/reviewUndo'
@@ -17,6 +19,8 @@ import './WordDetail.css'
 interface WordDetailProps {
   entry: DictEntry
   db: IDBPDatabase<any>
+  targetLanguage: TargetLanguage
+  sourceLanguage: SourceLanguage
   userContext?: string
   onClose: () => void
   onCardAdded?: () => void
@@ -26,22 +30,22 @@ interface WordDetailProps {
  * Detailed view for a single word.
  * Shows dictionary info, allows TTS, enrichment, and card creation.
  */
-export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: WordDetailProps) {
+export function WordDetail({ entry, db, targetLanguage, sourceLanguage, userContext, onClose, onCardAdded }: WordDetailProps) {
   const { play, loadingText } = useSpeech()
   const [lookupContext, setLookupContext] = useState(() => window.localStorage.getItem('mnemo-lookup-context') ?? userContext ?? '')
-  const [displayPinyin, setDisplayPinyin] = useState(entry.p)
   const [generatedExamples, setGeneratedExamples] = useState<ExampleResponse[]>([])
+  const [nativeDefinitions, setNativeDefinitions] = useState<string[] | null>(() => entry.definitionLanguage === sourceLanguage ? entry.d : null)
   const [customExampleText, setCustomExampleText] = useState('')
   const [customExampleReading, setCustomExampleReading] = useState<{ pinyin: string; zhuyin: string }>({ pinyin: '', zhuyin: '' })
   const [selectedExampleSentences, setSelectedExampleSentences] = useState<string[]>([])
   const [translations, setTranslations] = useState<Record<string, string>>({})
-  const [nuances, setNuances] = useState<{ en: string | null; zh: string | null }>({ en: null, zh: null })
+  const [nuances, setNuances] = useState<Record<SourceLanguage, string | null>>({ en: null, zh: null, ja: null })
   const [loading, setLoading] = useState(false)
   const [loadingExamples, setLoadingExamples] = useState(false)
   const [exampleDifficulty, setExampleDifficulty] = useState<ExampleDifficulty>(readExampleDifficulty)
   const [exampleCount, setExampleCount] = useState<ExampleCount>(readExampleCount)
   const [loadingTranslation, setLoadingTranslation] = useState<string | null>(null)
-  const [loadingNuance, setLoadingNuance] = useState<'en' | 'zh' | null>(null)
+  const [loadingNuance, setLoadingNuance] = useState<SourceLanguage | null>(null)
   const [cardExists, setCardExists] = useState(false)
   const [cardAdded, setCardAdded] = useState(false)
   const [userNotes, setUserNotes] = useState('')
@@ -56,13 +60,28 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
   const [senseCardStatus, setSenseCardStatus] = useState<'none' | 'draft' | 'synced' | 'failed'>('none')
 
   useEffect(() => {
-    void getChinesePronunciation(entry.t, entry.p).then(reading => setDisplayPinyin(reading.pinyin)).catch(() => undefined)
-  }, [entry.t, entry.p])
+    if (entry.definitionLanguage === sourceLanguage) {
+      setNativeDefinitions(entry.d)
+      return
+    }
+    let active = true
+    void getEnrichment(db, {
+      word: entry.t,
+      task: 'translate_definitions',
+      definitions: entry.d.slice(0, 50),
+      language: sourceLanguage,
+      sourceLanguage,
+      targetLanguage,
+    }).then(result => {
+      if (active && result.definitions?.length) setNativeDefinitions(result.definitions)
+    }).catch(() => { if (active) setNativeDefinitions(entry.d) })
+    return () => { active = false }
+  }, [db, entry, sourceLanguage, targetLanguage])
 
   // Only a card for this exact dictionary sense counts as an existing card.
   useEffect(() => {
     void getCardForEntry(db, entry).then(async card => {
-      setCardExists(card?.anki?.deck === 'TEST' && card.anki.noteType === 'glyph-zh')
+      setCardExists(card?.anki?.deck === 'TEST' && card.anki.noteType === targetLanguages[targetLanguage].noteType)
       setSenseCardStatus(card?.anki ? 'synced' : card?.syncState === 'failed' ? 'failed' : card ? 'draft' : 'none')
       const savedExamples = card?.examples ?? []
       const savedCustom = savedExamples.find(example => example.source === 'user')
@@ -76,12 +95,14 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         : savedExamples.slice(0, 2).map(example => example.sentence)
       setSelectedExampleSentences(ordered)
       if (savedExamples.length === 0) {
-        let definition = entry.definitionLanguage === 'zh' ? entry.d.join('; ') : ''
+        let definition = entry.definitionLanguage === targetLanguage ? entry.d.join('; ') : ''
         if (!definition) {
           const generated = await getEnrichment(db, {
             word: entry.t,
             task: 'definitions',
-            language: 'zh',
+            language: targetLanguage,
+            sourceLanguage,
+            targetLanguage,
             userContext: lookupContext,
           })
           if (generated.definitions?.length) {
@@ -93,18 +114,18 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         if (definition) await handleGenerateExamples(readExampleDifficulty(), readExampleCount(), definition)
       }
     }).catch(() => undefined)
-    void getKnownWordEntry(db, entry.t).then(existing => setKnownEntry(Boolean(existing)))
+    void getKnownWordEntry(db, entry.t, targetLanguage).then(existing => setKnownEntry(Boolean(existing)))
   }, [db, entry])
 
   const handleSpeak = () => {
-    void play(entry.t, 'zh', {
+    void play(entry.t, targetLanguage, targetLanguage === 'zh' ? {
       zhScript: 'traditional',
-      fallbackText: entry.s
-    })
+      fallbackText: entry.s,
+    } : undefined)
   }
 
   const handleSpeakSentence = (sentence: string) => {
-    void play(sentence, 'zh', { zhScript: 'traditional' })
+    void play(sentence, targetLanguage, targetLanguage === 'zh' ? { zhScript: 'traditional' } : undefined)
   }
 
   const handleChineseDefinitions = async () => {
@@ -114,14 +135,16 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       const result = await getEnrichment(db, {
         word: entry.t,
         task: 'definitions',
-        language: 'zh',
+        language: targetLanguage,
+        sourceLanguage,
+        targetLanguage,
         userContext: lookupContext,
       })
-      if (!result.definitions?.length) throw new Error('No Chinese definition was returned.')
+      if (!result.definitions?.length) throw new Error(`No ${targetLanguages[targetLanguage].name} definition was returned.`)
       setChineseDefinitions(result.definitions)
       setSelectedChineseDefinition(0)
     } catch (requestError) {
-      setDefinitionError(requestError instanceof Error ? requestError.message : 'Could not generate Chinese definitions.')
+      setDefinitionError(requestError instanceof Error ? requestError.message : `Could not generate ${targetLanguages[targetLanguage].name} definitions.`)
     } finally {
       setDefinitionLoading(false)
     }
@@ -137,13 +160,16 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
     try {
       const definition = definitionOverride
         || chineseDefinitions?.[selectedChineseDefinition]
-        || (entry.definitionLanguage === 'zh' ? entry.d.join('; ') : entry.d.join('; '))
+        || nativeDefinitions?.join('; ')
+        || entry.d.join('; ')
       const result = await getEnrichment(db, {
         word: entry.t,
         task: 'examples',
         definition,
         userContext: lookupContext,
-        language: 'zh',
+        language: targetLanguage,
+        sourceLanguage,
+        targetLanguage,
         exampleCount: count,
         includeTranslation: false,
         difficulty,
@@ -153,7 +179,9 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       const examples = await Promise.all(result.examples.map(async example => ({
         ...example,
         source: 'generated' as const,
-        ...(await getSentencePronunciations(example.sentence, entry.t, [entry.p]))[0],
+        ...(targetLanguage === 'ja'
+          ? await getPronunciation(example.sentence, targetLanguage, example.reading || example.furigana)
+          : (await getSentencePronunciations(example.sentence, entry.t, [entry.p]))[0]),
       })))
       setGeneratedExamples(examples)
       const defaults = customExampleText.trim()
@@ -175,13 +203,16 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       return
     }
     let active = true
-    void getSentencePronunciations(sentence, entry.t, [entry.p]).then(([reading]) => {
+    const readingPromise = targetLanguage === 'ja'
+      ? getPronunciation(sentence, targetLanguage)
+      : getSentencePronunciations(sentence, entry.t, [entry.p]).then(([reading]) => reading)
+    void readingPromise.then(reading => {
       if (active && reading) setCustomExampleReading(reading)
     }).catch(() => {
       if (active) setCustomExampleReading({ pinyin: '', zhuyin: '' })
     })
     return () => { active = false }
-  }, [customExampleText, entry.t, entry.p])
+  }, [customExampleText, entry.t, entry.p, targetLanguage])
 
   const customExample: ExampleResponse | null = customExampleText.trim()
     ? { sentence: customExampleText.trim(), translation: '', ...customExampleReading, source: 'user' }
@@ -196,7 +227,9 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         word: entry.t,
         task: 'translate_example',
         sentence,
-        language: 'en',
+        language: sourceLanguage,
+        sourceLanguage,
+        targetLanguage,
       })
       if (result.translation) setTranslations(previous => ({ ...previous, [sentence]: result.translation as string }))
     } catch (requestError) {
@@ -206,14 +239,14 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
     }
   }
 
-  const handleNuance = async (language: 'en' | 'zh') => {
+  const handleNuance = async (language: SourceLanguage) => {
     if (nuances[language] || loadingNuance) return
     setLoadingNuance(language)
     try {
       const result = await getEnrichment(db, {
         word: entry.t,
         task: 'nuance',
-        definition: chineseDefinitions?.[selectedChineseDefinition] || entry.d.join('; '),
+        definition: chineseDefinitions?.[selectedChineseDefinition] || nativeDefinitions?.join('; ') || entry.d.join('; '),
         userContext: lookupContext,
         language,
       })
@@ -229,7 +262,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
     setKnownLoading(true)
     setCardError(null)
     try {
-      await addKnownWord(db, entry.t, entry.s, entry.t, 'lookup')
+      await addKnownWord(db, entry.t, entry.s, entry.t, 'lookup', targetLanguage)
       setKnownEntry(true)
     } catch (requestError) {
       setCardError(requestError instanceof Error ? requestError.message : 'Could not mark this word as known.')
@@ -250,38 +283,41 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
       const selectedExample = orderedExamples.find(example => example.sentence === selectedSentences[0])
       if (!selectedExample) throw new Error('Select at least one example to sync.')
       const card = createCardFromEntry(entry, {
-        context: nuances.en || nuances.zh ? {
-          nuance: nuances.en ?? nuances.zh ?? '',
+        context: nuances[sourceLanguage] || nuances[targetLanguage] ? {
+          nuance: nuances[sourceLanguage] ?? nuances[targetLanguage] ?? '',
           collocations: [],
           notes: '',
         } : undefined,
         nuanceTranslations: {
           ...(nuances.en ? { en: nuances.en } : {}),
           ...(nuances.zh ? { zh: nuances.zh } : {}),
+          ...(nuances.ja ? { ja: nuances.ja } : {}),
         },
         examples: orderedExamples.map(example => ({ ...example, translation: translations[example.sentence] ?? example.translation })),
         example: selectedExample ? { ...selectedExample, translation: translations[selectedExample.sentence] ?? selectedExample.translation } : undefined,
         userContext: lookupContext,
         userNotes: userNotes || undefined,
       })
-      card.frequencyRank = await getChineseFrequencyRank(entry.t, entry.s)
+      card.frequencyRank = targetLanguage === 'zh' ? await getChineseFrequencyRank(entry.t, entry.s) : undefined
+      card.sourceLanguage = sourceLanguage
       const generatedDefinition = chineseDefinitions?.[selectedChineseDefinition]
-      card.targetDefinitions = entry.definitionLanguage === 'zh'
+      card.targetDefinitions = entry.definitionLanguage === targetLanguage
         ? entry.d
         : generatedDefinition ? [generatedDefinition] : []
-      card.sourceDefinitions = entry.definitionLanguage === 'zh' ? [] : entry.d
+      card.sourceDefinitions = entry.definitionLanguage === targetLanguage ? [] : nativeDefinitions ?? entry.d
       await saveCard(db, card)
       setSenseCardStatus('draft')
       if (knownEntry && markWordFormUnlearned) {
-        await removeKnownWord(db, entry.t)
+        await removeKnownWord(db, entry.t, targetLanguage)
         setKnownEntry(false)
         setMarkWordFormUnlearned(false)
       }
       if (selectedExample?.sentence) {
-        await markSelectedExampleWordsKnown(db, selectedExample.sentence, entry.t)
+        await markSelectedExampleWordsKnown(db, selectedExample.sentence, entry.t, targetLanguage)
       }
       setCardAdded(true)
       onCardAdded?.()
+      onClose()
     } catch (requestError) {
       setCardError(requestError instanceof Error ? requestError.message : 'Could not create the Anki card.')
     } finally {
@@ -291,35 +327,30 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
 
   useShortcut('lookupClose', onClose, !loading)
   useShortcut('lookupKnown', () => void handleMarkKnown(), !knownLoading && !loading)
-  useShortcut('lookupDefinition', () => void handleChineseDefinitions(), !definitionLoading && entry.definitionLanguage !== 'zh' && !chineseDefinitions)
+  useShortcut('lookupDefinition', () => void handleChineseDefinitions(), !definitionLoading && entry.definitionLanguage !== targetLanguage && !chineseDefinitions)
   useShortcut('lookupRegenerate', () => void handleGenerateExamples(exampleDifficulty, exampleCount), !loadingExamples)
-  useShortcut('lookupEnglishNuance', () => void handleNuance('en'), loadingNuance === null && !nuances.en)
-  useShortcut('lookupChineseNuance', () => void handleNuance('zh'), loadingNuance === null && !nuances.zh)
+  useShortcut('lookupEnglishNuance', () => void handleNuance(sourceLanguage), loadingNuance === null && !nuances[sourceLanguage])
+  useShortcut('lookupChineseNuance', () => void handleNuance(targetLanguage), loadingNuance === null && !nuances[targetLanguage])
   useShortcut('lookupSave', () => void handleAddCard(), !loading && !cardAdded && !cardExists && selectedExampleSentences.length > 0)
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      fullWidth
-      maxWidth="sm"
-      aria-labelledby="word-detail-title"
-      slotProps={{ paper: { className: 'word-detail' } }}
-    >
-        <IconButton className="close-btn" onClick={onClose} aria-label="Close word details" title="Close">
-          <X size={20} aria-hidden="true" />
-        </IconButton>
+    <main className="word-detail word-detail-page" aria-labelledby="word-detail-title">
+        <div className="detail-page-toolbar">
+          <Button className="detail-page-back" onClick={onClose} startIcon={<ArrowLeft size={18} aria-hidden="true" />}>Back</Button>
+        </div>
         
         {/* Word header */}
         <div className="word-header">
-          <div className="word-main">
-            <span className="traditional" id="word-detail-title">{entry.t}</span>
+          <div className="review-word-row">
+            <h1 className="word-display" id="word-detail-title">
+              {entry.t}
+              {entry.t !== entry.s && targetLanguage === 'zh' && <span className="word-display-simplified" lang="zh-Hans"> ({entry.s})</span>}
+            </h1>
             <IconButton className="tts-btn" onClick={handleSpeak} disabled={loadingText !== null} aria-busy={loadingText === entry.t} title={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`} aria-label={loadingText === entry.t ? 'Loading audio' : `Listen to ${entry.t}`}>{loadingText === entry.t ? '…' : <Volume2 size={20} aria-hidden="true" />}</IconButton>
           </div>
-          {entry.t !== entry.s && (
-            <div className="simplified">({entry.s})</div>
-          )}
-          <div className="pinyin">{displayPinyin}</div>
+          <div className="review-word-pronunciation">
+            <PronunciationDetails text={entry.t} targetLanguage={targetLanguage} dictionaryReading={entry.p} defaultOpen />
+          </div>
           <div className="speech-status" role="status">{loadingText ? 'Loading audio...' : ''}</div>
         </div>
 
@@ -341,31 +372,37 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         <section className="lookup-stage lookup-definitions-stage">
           <div className="lookup-stage-heading"><h3>Definitions</h3></div>
           <ul className="definitions">
-            {entry.d.map((def, i) => (
-              <li key={i} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{def}</li>
+            {(nativeDefinitions ?? entry.d).map((def, i) => (
+              <li key={i} lang={sourceLanguage === 'en' ? 'en' : targetLanguages[sourceLanguage].htmlLang}>{def}</li>
             ))}
           </ul>
-          {entry.definitionLanguage !== 'zh' && !chineseDefinitions && (
+          {entry.definitionLanguage !== targetLanguage && !chineseDefinitions && (
             <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleChineseDefinitions()} disabled={definitionLoading}>
-              {definitionLoading ? 'Looking up…' : <>Chinese definition <ShortcutHint id="lookupDefinition" /></>}
+              {definitionLoading ? 'Looking up…' : <>{targetLanguages[targetLanguage].name} definition <ShortcutHint id="lookupDefinition" /></>}
             </Button>
           )}
           {definitionError && <p className="enrichment-error" role="alert">{definitionError}</p>}
           {chineseDefinitions && (
-            <fieldset className="ai-definition-choices">
-              <legend>Chinese definition</legend>
-              {chineseDefinitions.map((definition, index) => (
-                <label key={`${definition}-${index}`}>
-                  <Radio
-                    size="small"
-                    name="chinese-definition"
-                    checked={selectedChineseDefinition === index}
-                    onChange={() => setSelectedChineseDefinition(index)}
-                  />
-                  <span lang="zh-Hant">{definition}</span>
-                </label>
-              ))}
-            </fieldset>
+            <Accordion className="reveal-details lookup-definition-disclosure" disableGutters elevation={0}>
+              <AccordionSummary aria-label={`Show ${targetLanguages[targetLanguage].name} definitions`} expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                {targetLanguages[targetLanguage].name} definitions · {targetLanguages[targetLanguage].shortName}
+              </AccordionSummary>
+              <AccordionDetails>
+                <fieldset className="ai-definition-choices" aria-label={`Choose ${targetLanguages[targetLanguage].name} definition`}>
+                  {chineseDefinitions.map((definition, index) => (
+                    <label key={`${definition}-${index}`}>
+                      <Radio
+                        size="small"
+                        name="chinese-definition"
+                        checked={selectedChineseDefinition === index}
+                        onChange={() => setSelectedChineseDefinition(index)}
+                      />
+                      <span lang={targetLanguages[targetLanguage].htmlLang}>{definition}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              </AccordionDetails>
+            </Accordion>
           )}
         </section>
 
@@ -424,7 +461,7 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                     variant="standard"
                     fullWidth
                   />
-                ) : <p className="example-text" lang="zh-Hant">{example.sentence}</p>}
+                ) : <p className="example-text" lang={targetLanguages[targetLanguage].htmlLang}>{example.sentence}</p>}
                 <IconButton
                   className="example-choice"
                   disabled={!example.sentence || loading}
@@ -450,15 +487,15 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
                   aria-label={`Listen to example ${index + 1}`}
                 >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</IconButton>
               </div>
-              <PronunciationDetails text={example.sentence} sentenceWord={entry.t} sentenceReadings={[entry.p]}>
+              <PronunciationDetails text={example.sentence} targetLanguage={targetLanguage} sentenceWord={entry.t} sentenceReadings={[example.pinyin || example.reading || entry.p]}>
                 <Accordion
                   className="reveal-details translation-reveal"
                   onChange={(_, expanded) => { if (expanded && example.sentence) void handleTranslateExample(example.sentence) }}
                   disableGutters
                   elevation={0}
                 >
-                  <AccordionSummary aria-label="Show English translation" title="English translation" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
-                    <span aria-hidden="true">EN</span>
+                  <AccordionSummary aria-label={`Show ${sourceLanguageNames[sourceLanguage]} translation`} title={`${sourceLanguageNames[sourceLanguage]} translation`} expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                    <span aria-hidden="true">{sourceLanguage.toUpperCase()}</span>
                   </AccordionSummary>
                   <AccordionDetails className="reveal-content">
                     {loadingTranslation === example.sentence && <p role="status">Translating…</p>}
@@ -473,15 +510,14 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
         <section className="lookup-stage">
           <div className="lookup-stage-heading"><h3>Nuance</h3></div>
           <div className="lookup-nuance-actions">
-            <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('en')} disabled={loadingNuance !== null}>
-              {loadingNuance === 'en' ? 'Loading…' : nuances.en ? 'English loaded' : <>English nuance <ShortcutHint id="lookupEnglishNuance" /></>}
-            </Button>
-            <Button className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance('zh')} disabled={loadingNuance !== null}>
-              {loadingNuance === 'zh' ? 'Loading…' : nuances.zh ? 'Chinese loaded' : <>Chinese nuance <ShortcutHint id="lookupChineseNuance" /></>}
-            </Button>
+            {[...new Set([sourceLanguage, targetLanguage])].map((language, index) => (
+              <Button key={language} className="definition-ai-btn" size="small" variant="outlined" onClick={() => void handleNuance(language)} disabled={loadingNuance !== null}>
+                {loadingNuance === language ? 'Loading…' : nuances[language] ? `${sourceLanguageNames[language]} loaded` : <>{sourceLanguageNames[language]} nuance <ShortcutHint id={index === 0 ? 'lookupEnglishNuance' : 'lookupChineseNuance'} /></>}
+              </Button>
+            ))}
           </div>
-          {nuances.en && <p>{nuances.en}</p>}
-          {nuances.zh && <p lang="zh-Hant">{nuances.zh}</p>}
+          {nuances[sourceLanguage] && <p lang={sourceLanguage === 'en' ? 'en' : targetLanguages[sourceLanguage].htmlLang}>{nuances[sourceLanguage]}</p>}
+          {targetLanguage !== sourceLanguage && nuances[targetLanguage] && <p lang={targetLanguages[targetLanguage].htmlLang}>{nuances[targetLanguage]}</p>}
         </section>
 
         {/* User notes */}
@@ -518,6 +554,6 @@ export function WordDetail({ entry, db, userContext, onClose, onCardAdded }: Wor
             </Button>
           )}
         </div>
-    </Dialog>
+    </main>
   )
 }

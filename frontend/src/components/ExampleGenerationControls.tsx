@@ -13,6 +13,9 @@ interface ExampleGenerationControlsProps {
   disabled?: boolean
   hasExamples?: boolean
   shortcutId?: ShortcutId
+  minCount?: number
+  maxCount?: number
+  countLabel?: string
   onDifficultyChange: (difficulty: ExampleDifficulty) => void
   onCountChange: (count: ExampleCount) => void
   onGenerate: () => void
@@ -45,6 +48,9 @@ export function ExampleGenerationControls({
   disabled = false,
   hasExamples = false,
   shortcutId,
+  minCount = 2,
+  maxCount = 6,
+  countLabel = 'Examples',
   onDifficultyChange,
   onCountChange,
   onGenerate,
@@ -70,11 +76,11 @@ export function ExampleGenerationControls({
         />
       </div>
       <div className="example-generation-control example-count-control">
-        <span>Examples: {count}</span>
+        <span>{countLabel}: {count}</span>
         <Slider
           aria-label="Number of examples"
-          min={2}
-          max={6}
+          min={minCount}
+          max={maxCount}
           step={1}
           marks
           value={count}

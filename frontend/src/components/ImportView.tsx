@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Database, FileUp, ListChecks } from 'lucide-react'
 import { Button, Checkbox, IconButton, Pagination, TextField } from '@mui/material'
 import type { IDBPDatabase } from 'idb'
-import { importKnownWords, type KnownWord } from '../db/dictionary'
+import { getAllKnownWords, importKnownWords, type KnownWord } from '../db/dictionary'
+import type { TargetLanguage } from '../languages'
+import { targetLanguages } from '../languages'
 import type { Card } from '../db/cards'
 import { analyzePastedText, type TextAnalysisResult } from '../api/textAnalysis'
 import { ShortcutHint, useShortcut } from '../shortcuts'
@@ -17,6 +19,7 @@ interface ImportedWord {
 
 interface ImportViewProps {
   db: IDBPDatabase<any>
+  targetLanguage: TargetLanguage
   onImport: (words: ImportedWord[]) => void
   onImportKnownWords: (file: File) => void | Promise<void>
   onImportFromAnki: () => void
@@ -31,7 +34,7 @@ interface ImportViewProps {
  * - CSV: word in first column, optional context in second
  * - Plain text: one word per line
  */
-export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki, onBuildVocabularyFromAnki, onBack }: ImportViewProps) {
+export function ImportView({ db, targetLanguage, onImport, onImportKnownWords, onImportFromAnki, onBuildVocabularyFromAnki, onBack }: ImportViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const knownWordsInputRef = useRef<HTMLInputElement>(null)
   const [knownWords, setKnownWords] = useState<KnownWord[]>([])
@@ -39,21 +42,21 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
   const [knownQuery, setKnownQuery] = useState('')
   const [knownPage, setKnownPage] = useState(1)
   const [pastedText, setPastedText] = useState('')
-  const [pasteContext, setPasteContext] = useState(() => window.localStorage.getItem('mnemo-text-import-context') ?? '')
+  const [pasteContext, setPasteContext] = useState(() => window.localStorage.getItem(`mnemo-text-import-context:${targetLanguage}`) ?? '')
   const [analysis, setAnalysis] = useState<TextAnalysisResult | null>(null)
   const [selectedTextWords, setSelectedTextWords] = useState<Set<string>>(new Set())
   const [analyzing, setAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | null>(null)
   const pageSize = 50
 
-  const loadKnownWords = () => Promise.all([db.getAll('knownWords'), db.getAll('cards')]).then(([words, savedCards]) => {
+  const loadKnownWords = () => Promise.all([getAllKnownWords(db, targetLanguage), db.getAll('cards')]).then(([words, savedCards]) => {
     setKnownWords(words.sort((first, second) => second.addedDate.localeCompare(first.addedDate)))
-    setCards(savedCards)
+    setCards(savedCards.filter(card => card.language === targetLanguage))
   })
 
   useEffect(() => {
     void loadKnownWords()
-  }, [db])
+  }, [db, targetLanguage])
 
   useEffect(() => { setKnownPage(1) }, [knownQuery])
 
@@ -106,7 +109,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
     setAnalyzing(true)
     setAnalysisError(null)
     try {
-      const result = await analyzePastedText(db, pastedText)
+      const result = await analyzePastedText(db, pastedText, targetLanguage)
       setAnalysis(result)
       setSelectedTextWords(new Set(result.words.map(word => word.word)))
     } catch (error) {
@@ -134,7 +137,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
       simplified: item.word,
       traditional: item.word,
       source: 'text-analysis',
-    })))
+    })), targetLanguage)
     setAnalysis(previous => previous ? {
       ...previous,
       words: previous.words.filter(item => !selected.some(selectedItem => selectedItem.word === item.word)),
@@ -189,11 +192,11 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
         <IconButton className="back-btn icon-back-btn" onClick={onBack} aria-label="Back" title="Back">
           <ArrowLeft size={18} aria-hidden="true" />
         </IconButton>
-        <h1>Vocabulary</h1>
+        <h1>{targetLanguages[targetLanguage].name} vocabulary</h1>
       </header>
 
       <div className="import-content">
-        <p className="instructions">Paste Chinese text to find unknown vocabulary, or import from a file or Anki.</p>
+        <p className="instructions">Paste {targetLanguages[targetLanguage].name} text to find unknown vocabulary, or import from a file or Anki.</p>
 
         <section className="text-analyzer" aria-labelledby="text-analyzer-title">
           <div className="text-analyzer-heading">
@@ -206,17 +209,18 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             value={pasteContext}
             onChange={event => {
               setPasteContext(event.target.value)
-              window.localStorage.setItem('mnemo-text-import-context', event.target.value)
+              window.localStorage.setItem(`mnemo-text-import-context:${targetLanguage}`, event.target.value)
             }}
             placeholder="Lyrics from 童話"
             fullWidth
             size="small"
           />
           <TextField
+            aria-label={`${targetLanguages[targetLanguage].name} text to analyze`}
             className="text-analysis-input"
             value={pastedText}
             onChange={event => setPastedText(event.target.value)}
-            placeholder="貼上中文文字…"
+            placeholder={targetLanguage === 'ja' ? '日本語の文章を貼り付け…' : '貼上中文文字…'}
             aria-label="Chinese text to analyze"
             multiline
             minRows={7}
@@ -301,10 +305,10 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
 
         <div className="format-help">
           <h3>CSV format example:</h3>
-          <pre>便宜,from restaurant menu{'\n'}電腦,tech discussion{'\n'}學習</pre>
+          <pre>{targetLanguage === 'ja' ? '猫,pet story\n電車,commute\n勉強' : '便宜,from restaurant menu\n電腦,tech discussion\n學習'}</pre>
           
           <h3>Plain text example:</h3>
-          <pre>便宜{'\n'}電腦{'\n'}學習</pre>
+          <pre>{targetLanguage === 'ja' ? '猫\n電車\n勉強' : '便宜\n電腦\n學習'}</pre>
         </div>
 
         <input
@@ -332,7 +336,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
         <section className="known-vocabulary">
           <div className="known-vocabulary-heading">
             <div>
-              <h2>Known words</h2>
+              <h2>{targetLanguages[targetLanguage].name} known words</h2>
               <p>{knownWords.length.toLocaleString()} total · showing {visibleKnownWords.length.toLocaleString()} matching</p>
             </div>
             <TextField
@@ -350,7 +354,7 @@ export function ImportView({ db, onImport, onImportKnownWords, onImportFromAnki,
             </div>
             {pagedKnownWords.map(word => (
               <article className="known-vocabulary-item" key={word.word}>
-                <span lang="zh-Hant">{word.word}</span>
+                <span lang={targetLanguages[targetLanguage].htmlLang}>{word.word}</span>
                 <span>{word.source}</span>
                 <span data-status={ankiStatus(word).startsWith('Synced') ? 'synced' : 'local'}>{ankiStatus(word)}</span>
                 <time dateTime={word.addedDate}>{new Date(word.addedDate).toLocaleDateString()}</time>

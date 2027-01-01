@@ -1,5 +1,6 @@
 import { getCachedSpeech } from './speechCache'
 import type { IDBPDatabase } from 'idb'
+import type { SourceLanguage, TargetLanguage } from '../languages'
 
 /**
  * Enrichment API - AI-powered context, examples, and TTS.
@@ -35,13 +36,23 @@ export interface ExampleResponse {
   translation: string         // English translation
   pinyin?: string             // Computed locally for Chinese
   zhuyin?: string             // Computed locally for Chinese
-  furigana?: string           // For Japanese
+  furigana?: string           // Anki-compatible Japanese reading markup
+  reading?: string            // Kana reading returned by AI for Japanese
   source?: 'generated' | 'user'
   syncOrder?: number          // Order in Anki; the first selected example gets audio
+  nuance?: string             // Candidate-specific register or situational note
+  tone?: 'conversational' | 'neutral' | 'formal'
 }
 
-export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'nuance' | 'examples' | 'part_of_speech'
-export type ContentLanguage = 'en' | 'zh'
+export type EnrichmentTask = 'definitions' | 'translate_definitions' | 'translate_example' | 'word_lookup' | 'nuance' | 'examples' | 'output' | 'part_of_speech'
+export interface WordLookupCandidate {
+  word: string
+  simplified: string
+  definition: string
+  nuance?: string
+  reading?: string
+}
+export type ContentLanguage = SourceLanguage
 
 export interface EnrichmentRequest {
   word: string
@@ -51,6 +62,8 @@ export interface EnrichmentRequest {
   sentence?: string
   userContext?: string
   language: ContentLanguage
+  sourceLanguage?: SourceLanguage
+  targetLanguage?: TargetLanguage
   exampleCount?: 1 | 2 | 3 | 4 | 5 | 6
   includeTranslation?: boolean
   difficulty?: 'beginner' | 'intermediate' | 'advanced'
@@ -63,6 +76,7 @@ export interface EnrichmentResult {
   translation?: string
   partOfSpeech?: string
   examples?: ExampleResponse[]
+  wordLookup?: WordLookupCandidate[]
 }
 
 export interface TTSRequest {
@@ -83,7 +97,7 @@ export async function getCachedEnrichment(
   db: IDBPDatabase<any>,
   req: EnrichmentRequest,
 ): Promise<EnrichmentResult | null> {
-  const cacheKey = `enrichment-cache:${JSON.stringify(req)}`
+  const cacheKey = enrichmentCacheKey(req)
   let cached: string | undefined
   try {
     cached = await db.get('meta', cacheKey) as string | undefined
@@ -100,8 +114,17 @@ export async function getCachedEnrichment(
   return null
 }
 
+function enrichmentCacheKey(req: EnrichmentRequest): string {
+  const version = req.task === 'output' ? 'output-v4:' : req.task === 'examples' ? 'examples-v2:' : ''
+  return `enrichment-cache:${version}${JSON.stringify(req)}`
+}
+
 function exampleBankKey(req: EnrichmentRequest): string {
   return `example-bank:${JSON.stringify({
+    task: req.task,
+    promptVersion: req.task === 'output' ? 4 : 2,
+    sourceLanguage: req.sourceLanguage ?? 'en',
+    targetLanguage: req.targetLanguage ?? req.language,
     word: req.word,
     definition: req.definition ?? '',
     userContext: req.userContext ?? '',
@@ -137,7 +160,7 @@ export async function getEnrichment(
 
   let request = req
   let reusedExamples: ExampleResponse[] = []
-  if (req.task === 'examples') {
+  if (req.task === 'examples' || req.task === 'output') {
     const requestedCount = req.exampleCount ?? 1
     const avoided = new Set(req.avoidExamples ?? [])
     const bank = await getExampleBank(db, req)
@@ -179,16 +202,16 @@ export async function getEnrichment(
   }
 
   const generated = await response.json() as EnrichmentResult
-  const result = req.task === 'examples'
+  const result = req.task === 'examples' || req.task === 'output'
     ? { ...generated, examples: [...reusedExamples, ...(generated.examples ?? [])] }
     : generated
-  if (req.task === 'examples') {
+  if (req.task === 'examples' || req.task === 'output') {
     await saveExampleBank(db, req, [
       ...await getExampleBank(db, req),
       ...(result.examples ?? []),
     ])
   }
-  const cacheKey = `enrichment-cache:${JSON.stringify(req)}`
+  const cacheKey = enrichmentCacheKey(req)
   await db.put('meta', JSON.stringify(result), cacheKey).catch(() => undefined)
   return result
 }
@@ -261,15 +284,13 @@ export async function getExample(req: ExampleRequest): Promise<ExampleResponse> 
  * Returns a blob URL that can be played with <audio>.
  */
 export async function getTTS(req: TTSRequest): Promise<string | null> {
-  if (req.language !== 'zh') return null
-
-  const audio = await getCachedSpeech(req.text, async () => {
+  const audio = await getCachedSpeech(`${req.language}:${req.text}`, async () => {
     let response: Response
     try {
       response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: req.text }),
+        body: JSON.stringify({ text: req.text, language: req.language }),
       })
     } catch {
       throw new Error('Could not reach the local speech service. Make sure it is running.')
@@ -363,7 +384,7 @@ export async function speak(
   }
   if ('speechSynthesis' in window) speechSynthesis.cancel()
 
-  if (language === 'zh') {
+  if (language === 'zh' || language === 'ja') {
     try {
       const audioUrl = await getTTS({ text, language })
       if (!audioUrl) throw new Error('No speech audio was returned.')

@@ -15,6 +15,7 @@
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { ExampleResponse } from '../api/enrichment';
+import type { TargetLanguage } from '../languages';
 
 // ============================================================
 // TYPE DEFINITIONS
@@ -32,7 +33,8 @@ export interface DictEntry {
   pos?: string;
   senseId?: string;
   source?: string;
-  definitionLanguage?: 'zh' | 'en';
+  definitionLanguage?: TargetLanguage | 'en';
+  targetLanguage?: TargetLanguage;
 }
 
 interface MoeEntry {
@@ -153,11 +155,13 @@ export async function importMoeDictionary(db: IDBPDatabase<MnemoDBSchema>, data:
  * A word the user has marked as "known".
  */
 export interface KnownWord {
-  word: string;           // The word itself (primary key)
-  simplified: string;     // Normalized simplified form
-  traditional: string;    // Normalized traditional form
-  addedDate: string;      // ISO date string
-  source: string;         // How learned: "mnemo", "imported", etc.
+  storageKey: string;
+  word: string;
+  simplified: string;
+  traditional: string;
+  targetLanguage: TargetLanguage;
+  addedDate: string;
+  source: string;
 }
 
 /**
@@ -174,11 +178,20 @@ interface MnemoDBSchema extends DBSchema {
     };
   };
   knownWords: {
-    key: string;              // The word itself is the key
+    key: string;
+    value: Omit<KnownWord, 'storageKey' | 'targetLanguage'> & Partial<Pick<KnownWord, 'storageKey' | 'targetLanguage'>>;
+    indexes: {
+      'simplified': string;
+      'traditional': string;
+    };
+  };
+  knownWordsV2: {
+    key: string;
     value: KnownWord;
     indexes: {
       'simplified': string;
       'traditional': string;
+      'targetLanguage': TargetLanguage;
     };
   };
   cards: {
@@ -240,7 +253,7 @@ interface MnemoDBSchema extends DBSchema {
 // ============================================================
 
 const DB_NAME = 'mnemo';
-const DB_VERSION = 6;  // Preserve data across future schema upgrades
+const DB_VERSION = 7;  // Preserve data across future schema upgrades
 
 /**
  * Open (or create) the database.
@@ -250,7 +263,7 @@ const DB_VERSION = 6;  // Preserve data across future schema upgrades
  * 2. DB_VERSION is higher than what's stored (schema migration)
  */
 export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
-  return openDB<MnemoDBSchema>(DB_NAME, DB_VERSION, {
+  const database = await openDB<MnemoDBSchema>(DB_NAME, DB_VERSION, {
     upgrade(db) {
       if (!db.objectStoreNames.contains('entries')) {
         const entriesStore = db.createObjectStore('entries', {
@@ -267,6 +280,13 @@ export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
         knownStore.createIndex('traditional', 'traditional', { unique: false });
       }
 
+      if (!db.objectStoreNames.contains('knownWordsV2')) {
+        const knownStore = db.createObjectStore('knownWordsV2', { keyPath: 'storageKey' });
+        knownStore.createIndex('simplified', 'simplified', { unique: false });
+        knownStore.createIndex('traditional', 'traditional', { unique: false });
+        knownStore.createIndex('targetLanguage', 'targetLanguage', { unique: false });
+      }
+
       if (!db.objectStoreNames.contains('cards')) {
         const cardsStore = db.createObjectStore('cards', {
           keyPath: 'id',
@@ -280,7 +300,26 @@ export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
         db.createObjectStore('meta');
       }
     },
-  });
+  })
+  if (await database.get('meta', 'knownWordsLanguageMigration') !== 'true') {
+    const legacy = await database.getAll('knownWords')
+    const transaction = database.transaction('knownWordsV2', 'readwrite')
+    for (const entry of legacy) {
+      const targetLanguage = entry.targetLanguage ?? 'zh'
+      await transaction.store.put({
+        ...entry,
+        storageKey: knownWordStorageKey(targetLanguage, entry.word),
+        targetLanguage,
+      })
+    }
+    await transaction.done
+    await database.put('meta', 'true', 'knownWordsLanguageMigration')
+  }
+  return database
+}
+
+function knownWordStorageKey(targetLanguage: TargetLanguage, word: string): string {
+  return `${targetLanguage}:${word}`
 }
 
 // ============================================================
@@ -290,14 +329,22 @@ export async function openMnemoDB(): Promise<IDBPDatabase<MnemoDBSchema>> {
 /**
  * Check if dictionary has been loaded.
  */
-const DICTIONARY_SOURCE_VERSION = 'cedict-2026-12-26-124830'
+const DICTIONARY_SOURCE_VERSIONS: Record<TargetLanguage, string> = {
+  zh: 'cedict-2026-12-26-124830',
+  ja: 'jmdict-2026-12-31',
+}
 
-export async function isDictLoaded(db: IDBPDatabase<MnemoDBSchema>): Promise<boolean> {
+export async function isDictLoaded(db: IDBPDatabase<MnemoDBSchema>, language: TargetLanguage): Promise<boolean> {
   const [loaded, version] = await Promise.all([
-    db.get('meta', 'dictLoaded'),
-    db.get('meta', 'dictSourceVersion'),
+    db.get('meta', `dictLoaded:${language}`),
+    db.get('meta', `dictSourceVersion:${language}`),
   ])
-  return loaded === 'true' && version === DICTIONARY_SOURCE_VERSION
+  if (language === 'zh' && loaded !== 'true') {
+    const legacyLoaded = await db.get('meta', 'dictLoaded')
+    const legacyVersion = await db.get('meta', 'dictSourceVersion')
+    return legacyLoaded === 'true' && legacyVersion === DICTIONARY_SOURCE_VERSIONS.zh
+  }
+  return loaded === 'true' && version === DICTIONARY_SOURCE_VERSIONS[language]
 }
 
 /**
@@ -313,22 +360,49 @@ export async function isDictLoaded(db: IDBPDatabase<MnemoDBSchema>): Promise<boo
 export async function loadDictionary(
   db: IDBPDatabase<MnemoDBSchema>,
   jsonUrl: string,
+  language: TargetLanguage,
   onProgress?: (loaded: number, total: number) => void
 ): Promise<void> {
   console.log('Fetching dictionary JSON...');
   
   // Fetch the JSON file
   const response = await fetch(jsonUrl);
-  const entries: DictEntry[] = await response.json();
+  let payload: unknown
+  if (jsonUrl.endsWith('.gz') || jsonUrl.endsWith('.gzip')) {
+    if (!response.body || typeof DecompressionStream === 'undefined') throw new Error('This browser cannot open the compressed Japanese dictionary.')
+    payload = JSON.parse(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text())
+  } else {
+    payload = await response.json()
+  }
+  const entries = (payload as DictEntry[]).map(entry => ({
+    ...entry,
+    targetLanguage: language,
+    definitionLanguage: language === 'ja' ? 'en' : entry.definitionLanguage,
+    source: language === 'ja' ? 'JMdict (EDRDG)' : entry.source,
+  }));
   
-  console.log(`Loaded ${entries.length} entries, inserting into IndexedDB...`);
+  console.log(`Loaded ${entries.length} ${language} entries, inserting into IndexedDB...`);
   
   // Insert in batches to avoid blocking the UI
   const BATCH_SIZE = 5000;
   const total = entries.length;
   
-  if (await db.count('entries')) {
-    await db.clear('entries')
+  if (language === 'zh') {
+    const cleanup = db.transaction('entries', 'readwrite')
+    let cursor = await cleanup.store.openCursor()
+    while (cursor) {
+      if (!cursor.value.targetLanguage || cursor.value.targetLanguage === 'zh') await cursor.delete()
+      cursor = await cursor.continue()
+    }
+    await cleanup.done
+  } else {
+    const cleanup = db.transaction('entries', 'readwrite')
+    let cursor = await cleanup.store.openCursor()
+    while (cursor) {
+      if (cursor.value.targetLanguage === language) await cursor.delete()
+      cursor = await cursor.continue()
+    }
+    await cleanup.done
   }
 
   for (let i = 0; i < total; i += BATCH_SIZE) {
@@ -349,9 +423,10 @@ export async function loadDictionary(
     await new Promise(r => setTimeout(r, 0));
   }
   
-  // Mark the exact bundled source as loaded.
-  await db.put('meta', 'true', 'dictLoaded');
-  await db.put('meta', DICTIONARY_SOURCE_VERSION, 'dictSourceVersion');
+  // Mark the exact bundled source as loaded per language.
+  await db.put('meta', 'true', `dictLoaded:${language}`);
+  await db.put('meta', DICTIONARY_SOURCE_VERSIONS[language], `dictSourceVersion:${language}`);
+  await db.put('meta', String(total), `dictEntryCount:${language}`);
   console.log('Dictionary loaded into IndexedDB');
 }
 
@@ -372,7 +447,8 @@ export async function loadDictionary(
 export async function search(
   db: IDBPDatabase<MnemoDBSchema>,
   query: string,
-  limit: number = 20
+  limit: number = 20,
+  language: TargetLanguage = 'zh',
 ): Promise<DictEntry[]> {
   if (!query) return [];
   
@@ -400,7 +476,8 @@ export async function search(
   
   let cursor = await tradIndex.openCursor(range);
   while (cursor && results.length < limit) {
-    addIfNew(cursor.value);
+    const entry = cursor.value as DictEntry
+    if ((entry.targetLanguage ?? 'zh') === language) addIfNew(entry)
     cursor = await cursor.continue();
   }
   
@@ -410,7 +487,8 @@ export async function search(
     let simpCursor = await simpIndex.openCursor(range);
     
     while (simpCursor && results.length < limit) {
-      addIfNew(simpCursor.value);
+      const entry = simpCursor.value as DictEntry
+      if ((entry.targetLanguage ?? 'zh') === language) addIfNew(entry)
       simpCursor = await simpCursor.continue();
     }
   }
@@ -435,16 +513,32 @@ export async function search(
  * Check whether a candidate is an exact CC-CEDICT entry rather than merely a
  * prefix of another word.
  */
+export async function countDictionaryEntries(
+  db: IDBPDatabase<MnemoDBSchema>,
+  language: TargetLanguage,
+): Promise<number> {
+  const transaction = db.transaction('entries', 'readonly')
+  let count = 0
+  let cursor = await transaction.store.openCursor()
+  while (cursor) {
+    if ((cursor.value.targetLanguage ?? 'zh') === language) count += 1
+    cursor = await cursor.continue()
+  }
+  return count
+}
+
 export async function isDictionaryWord(
   db: IDBPDatabase<MnemoDBSchema>,
-  word: string
+  word: string,
+  language: TargetLanguage = 'zh',
 ): Promise<boolean> {
-  return (await lookupExact(db, word)).length > 0;
+  return (await lookupExact(db, word, language)).length > 0;
 }
 
 export async function lookupExact(
   db: IDBPDatabase<MnemoDBSchema>,
-  word: string
+  word: string,
+  language: TargetLanguage = 'zh',
 ): Promise<DictEntry[]> {
   if (!word) return [];
   const transaction = db.transaction('entries', 'readonly');
@@ -454,6 +548,7 @@ export async function lookupExact(
   ]);
   const seen = new Set<string>();
   return [...traditional, ...simplified].filter(entry => {
+    if ((entry.targetLanguage ?? 'zh') !== language) return false
     const key = JSON.stringify([entry.t, entry.s, entry.p, entry.d]);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -463,13 +558,14 @@ export async function lookupExact(
 
 export async function lookupWithVariants(
   db: IDBPDatabase<MnemoDBSchema>,
-  word: string
+  word: string,
+  language: TargetLanguage = 'zh',
 ): Promise<DictEntry[]> {
-  const exact = await lookupExact(db, word);
-  if (exact.length || !word) return exact;
+  const exact = await lookupExact(db, word, language);
+  if (exact.length || !word || language !== 'zh') return exact;
   const OpenCC = await import('opencc-js/t2cn');
   const simplified = OpenCC.Converter({ from: 'tw', to: 'cn' })(word);
-  return simplified === word ? [] : lookupExact(db, simplified);
+  return simplified === word ? [] : lookupExact(db, simplified, language);
 }
 
 // ============================================================
@@ -484,16 +580,19 @@ export async function addKnownWord(
   word: string,
   simplified: string,
   traditional: string,
-  source: string = 'mnemo'
+  source = 'mnemo',
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<void> {
   const entry: KnownWord = {
+    storageKey: knownWordStorageKey(targetLanguage, word),
     word,
     simplified,
     traditional,
+    targetLanguage,
     addedDate: new Date().toISOString(),
     source,
   };
-  await db.put('knownWords', entry);
+  await db.put('knownWordsV2', entry);
 }
 
 /**
@@ -502,20 +601,24 @@ export async function addKnownWord(
  */
 export async function importKnownWords(
   db: IDBPDatabase<MnemoDBSchema>,
-  words: Array<Pick<KnownWord, 'word' | 'simplified' | 'traditional' | 'source'>>
+  words: Array<Pick<KnownWord, 'word' | 'simplified' | 'traditional' | 'source'>>,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<number> {
-  const existing = new Set(await db.getAllKeys('knownWords'));
-  const transaction = db.transaction('knownWords', 'readwrite');
+  const existing = new Set(await db.getAllKeys('knownWordsV2'));
+  const transaction = db.transaction('knownWordsV2', 'readwrite');
   let added = 0;
 
   for (const word of words) {
-    if (!word.word || existing.has(word.word)) continue;
+    const storageKey = knownWordStorageKey(targetLanguage, word.word)
+    if (!word.word || existing.has(storageKey)) continue;
 
     await transaction.store.add({
       ...word,
+      storageKey,
+      targetLanguage,
       addedDate: new Date().toISOString(),
     });
-    existing.add(word.word);
+    existing.add(storageKey);
     added += 1;
   }
 
@@ -528,32 +631,36 @@ export async function importKnownWords(
  */
 export async function isWordKnown(
   db: IDBPDatabase<MnemoDBSchema>,
-  word: string
+  word: string,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<boolean> {
-  const entry = await db.get('knownWords', word);
+  const entry = await db.get('knownWordsV2', knownWordStorageKey(targetLanguage, word));
   return entry !== undefined;
 }
 
 export async function getKnownWordEntry(
   db: IDBPDatabase<MnemoDBSchema>,
   word: string,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<KnownWord | undefined> {
-  const exact = await db.get('knownWords', word)
+  const exact = await db.get('knownWordsV2', knownWordStorageKey(targetLanguage, word))
   if (exact) return exact
-  const transaction = db.transaction('knownWords', 'readonly')
+  const transaction = db.transaction('knownWordsV2', 'readonly')
   const [traditional, simplified] = await Promise.all([
     transaction.store.index('traditional').get(word),
     transaction.store.index('simplified').get(word),
   ])
-  return traditional ?? simplified
+  const fallback = traditional ?? simplified
+  return fallback?.targetLanguage === targetLanguage ? fallback : undefined
 }
 
 export async function removeKnownWord(
   db: IDBPDatabase<MnemoDBSchema>,
   word: string,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<KnownWord | undefined> {
-  const existing = await getKnownWordEntry(db, word)
-  if (existing) await db.delete('knownWords', existing.word)
+  const existing = await getKnownWordEntry(db, word, targetLanguage)
+  if (existing) await db.delete('knownWordsV2', existing.storageKey)
   return existing
 }
 
@@ -564,26 +671,29 @@ export async function removeKnownWord(
  */
 export async function filterKnownWords<T extends { word: string }>(
   db: IDBPDatabase<MnemoDBSchema>,
-  items: T[]
+  items: T[],
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<T[]> {
-  const knownWords = new Set(await db.getAllKeys('knownWords'));
-  return items.filter(item => !knownWords.has(item.word));
+  const knownWords = new Set(await db.getAllKeys('knownWordsV2'));
+  return items.filter(item => !knownWords.has(knownWordStorageKey(targetLanguage, item.word)));
 }
 
 /**
  * Get count of known words.
  */
 export async function getKnownWordCount(
-  db: IDBPDatabase<MnemoDBSchema>
+  db: IDBPDatabase<MnemoDBSchema>,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<number> {
-  return db.count('knownWords');
+  return db.countFromIndex('knownWordsV2', 'targetLanguage', targetLanguage);
 }
 
 /**
  * Get all known words (for export/backup).
  */
 export async function getAllKnownWords(
-  db: IDBPDatabase<MnemoDBSchema>
+  db: IDBPDatabase<MnemoDBSchema>,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<KnownWord[]> {
-  return db.getAll('knownWords');
+  return db.getAllFromIndex('knownWordsV2', 'targetLanguage', targetLanguage);
 }

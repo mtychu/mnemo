@@ -1,4 +1,5 @@
 import type { IDBPDatabase } from 'idb'
+import type { TargetLanguage } from '../languages'
 
 export interface ReviewQueueWord {
   word: string
@@ -11,12 +12,15 @@ export interface ReviewQueueSnapshot {
   words: ReviewQueueWord[]
   currentIndex: number
   alreadyKnownCount?: number
+  targetLanguage?: TargetLanguage
 }
 
-const QUEUE_KEY = 'reviewQueue'
+function queueKey(targetLanguage: TargetLanguage): string {
+  return targetLanguage === 'zh' ? 'reviewQueue' : `reviewQueue:${targetLanguage}`
+}
 
-export async function loadReviewQueue(db: IDBPDatabase<any>): Promise<ReviewQueueSnapshot | null> {
-  const stored = await db.get('meta', QUEUE_KEY) as string | undefined
+export async function loadReviewQueue(db: IDBPDatabase<any>, targetLanguage: TargetLanguage = 'zh'): Promise<ReviewQueueSnapshot | null> {
+  const stored = await db.get('meta', queueKey(targetLanguage)) as string | undefined
   if (!stored) return null
   try {
     const parsed = JSON.parse(stored) as ReviewQueueSnapshot
@@ -37,23 +41,24 @@ export async function loadReviewQueue(db: IDBPDatabase<any>): Promise<ReviewQueu
   }
 }
 
-export async function saveReviewQueue(db: IDBPDatabase<any>, snapshot: ReviewQueueSnapshot): Promise<void> {
-  await db.put('meta', JSON.stringify(snapshot), QUEUE_KEY)
+export async function saveReviewQueue(db: IDBPDatabase<any>, snapshot: ReviewQueueSnapshot, targetLanguage: TargetLanguage = 'zh'): Promise<void> {
+  await db.put('meta', JSON.stringify({ ...snapshot, targetLanguage }), queueKey(targetLanguage))
 }
 
 export async function mergeReviewQueue(
   db: IDBPDatabase<any>,
   incoming: ReviewQueueWord[],
   incomingAlreadyKnownCount = 0,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<ReviewQueueSnapshot> {
-  const existing = await loadReviewQueue(db)
+  const existing = await loadReviewQueue(db, targetLanguage)
   if (!existing) {
     const snapshot = {
       words: incoming,
       currentIndex: 0,
       alreadyKnownCount: incomingAlreadyKnownCount,
     }
-    await saveReviewQueue(db, snapshot)
+    await saveReviewQueue(db, snapshot, targetLanguage)
     return snapshot
   }
 
@@ -79,30 +84,31 @@ export async function mergeReviewQueue(
     currentIndex: Math.min(existing.currentIndex, Math.max(0, words.length - 1)),
     alreadyKnownCount: incomingAlreadyKnownCount,
   }
-  await saveReviewQueue(db, snapshot)
+  await saveReviewQueue(db, snapshot, targetLanguage)
   return snapshot
 }
 
-export async function pruneSyncedReviewQueue(db: IDBPDatabase<any>): Promise<ReviewQueueSnapshot | null> {
-  const existing = await loadReviewQueue(db)
+export async function pruneSyncedReviewQueue(db: IDBPDatabase<any>, targetLanguage: TargetLanguage = 'zh'): Promise<ReviewQueueSnapshot | null> {
+  const existing = await loadReviewQueue(db, targetLanguage)
   if (!existing || existing.words.length === 0) return existing
-  const cards = await db.getAll('cards') as Array<{ word: string; syncState?: string; anki?: unknown }>
+  const cards = await db.getAll('cards') as Array<{ word: string; language?: TargetLanguage; syncState?: string; anki?: unknown }>
   const syncedWords = new Set(cards
+    .filter(card => (card.language ?? 'zh') === targetLanguage)
     .filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced')
     .map(card => card.word))
   if (syncedWords.size === 0) return existing
   const currentWord = existing.words[existing.currentIndex]?.word
   const words = existing.words.filter(item => !syncedWords.has(item.word))
   if (words.length === 0) {
-    await clearReviewQueue(db)
+    await clearReviewQueue(db, targetLanguage)
     return null
   }
   const currentIndex = Math.max(0, words.findIndex(item => item.word === currentWord))
   const snapshot = { ...existing, words, currentIndex }
-  await saveReviewQueue(db, snapshot)
+  await saveReviewQueue(db, snapshot, targetLanguage)
   return snapshot
 }
 
-export async function clearReviewQueue(db: IDBPDatabase<any>): Promise<void> {
-  await db.delete('meta', QUEUE_KEY)
+export async function clearReviewQueue(db: IDBPDatabase<any>, targetLanguage: TargetLanguage = 'zh'): Promise<void> {
+  await db.delete('meta', queueKey(targetLanguage))
 }

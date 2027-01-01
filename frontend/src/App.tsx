@@ -1,20 +1,50 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
 import { ThemeProvider } from '@mui/material/styles'
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
-import { Database, Eye, Keyboard, ListChecks, Moon, RefreshCw, Settings, Sun, Upload } from 'lucide-react'
-import { openMnemoDB, loadDictionary, search, isDictLoaded, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
+import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputAdornment, LinearProgress, ListItemIcon, ListItemText, Menu, MenuItem, TextField } from '@mui/material'
+import { ArrowRight, Database, Eye, Keyboard, Languages, ListChecks, MessageSquare, Moon, RefreshCw, Search, Settings, Sun, Upload } from 'lucide-react'
+import { openMnemoDB, loadDictionary, search, isDictLoaded, countDictionaryEntries, filterKnownWords, importKnownWords, importMoeDictionary, importWiktionaryDictionary } from './db/dictionary'
 import { clearReviewQueue, loadReviewQueue, mergeReviewQueue, pruneSyncedReviewQueue } from './db/reviewQueue'
 import { backfillCardFrequencyRanks, syncReadyCardsToAnki, type CardSyncProgress } from './db/cards'
 import { getAnkiOptions } from './api/anki'
+import { getEnrichment } from './api/enrichment'
+import { getChinesePronunciation } from './api/pronunciation'
 import type { DictEntry } from './db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './components/ImportView'
+import { readSourceLanguage, readTargetLanguage, sourceLanguageCodes, sourceLanguageNames, targetLanguageCodes, targetLanguages, type SourceLanguage, type TargetLanguage } from './languages'
 import { createMnemoTheme } from './theme'
 import { ShortcutHint, ShortcutProvider, shortcutDisplay, shortcutLabels, shortcutDefaults, type ShortcutId, useShortcuts, useShortcut } from './shortcuts'
 import './App.css'
 
-type View = 'lookup' | 'import' | 'dictionary-import' | 'anki-import' | 'anki-vocabulary' | 'review' | 'card-preview' | 'glyph-preview'
+type View = 'lookup' | 'word' | 'output' | 'import' | 'dictionary-import' | 'anki-import' | 'anki-vocabulary' | 'review' | 'card-preview' | 'glyph-preview'
 type Theme = 'light' | 'dark'
+type NavigatePayload = { entry?: DictEntry; prompt?: string }
+type Navigate = (view: View, payload?: NavigatePayload) => void
+
+const viewPaths: Record<View, string> = {
+  lookup: '/',
+  word: '/word',
+  output: '/output',
+  import: '/vocabulary',
+  'dictionary-import': '/dictionaries/import',
+  'anki-import': '/anki/import',
+  'anki-vocabulary': '/anki/vocabulary',
+  review: '/review',
+  'card-preview': '/cards',
+  'glyph-preview': '/glyph-preview',
+}
+
+function viewFromLocation(): View {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/'
+  if (path === '/word' || path.startsWith('/word/')) return 'word'
+  return (Object.entries(viewPaths).find(([, route]) => route === path)?.[0] as View | undefined) ?? 'lookup'
+}
+
+function routeForView(view: View, payload?: NavigatePayload): string {
+  if (view === 'word' && payload?.entry) return `${viewPaths.word}/${encodeURIComponent(payload.entry.t)}`
+  if (view === 'output' && payload?.prompt) return `${viewPaths.output}?prompt=${encodeURIComponent(payload.prompt)}`
+  return viewPaths[view]
+}
 
 const THEME_STORAGE_KEY = 'mnemo-theme'
 const DECK_STORAGE_KEY = 'mnemo-anki-output-deck'
@@ -27,6 +57,7 @@ const CardPreviewView = lazy(() => import('./components/CardPreviewView').then(m
 const AnkiVocabularyBuilder = lazy(() => import('./components/AnkiVocabularyBuilder').then(module => ({ default: module.AnkiVocabularyBuilder })))
 const DictionaryImportView = lazy(() => import('./components/DictionaryImportView').then(module => ({ default: module.DictionaryImportView })))
 const GlyphPreview = lazy(() => import('./components/GlyphPreview').then(module => ({ default: module.GlyphPreview })))
+const OutputBuilder = lazy(() => import('./components/OutputBuilder').then(module => ({ default: module.OutputBuilder })))
 
 function getInitialTheme(): Theme {
   const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
@@ -37,6 +68,7 @@ function getInitialTheme(): Theme {
 // Module-level state to handle React StrictMode double-mount
 let dbInstance: IDBPDatabase<any> | null = null;
 let initPromise: Promise<void> | null = null;
+const dictionaryInitPromises = new Map<TargetLanguage, Promise<void>>();
 
 function ShortcutSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { shortcuts, setShortcut, resetShortcuts } = useShortcuts()
@@ -74,9 +106,32 @@ function ShortcutSettingsDialog({ open, onClose }: { open: boolean; onClose: () 
 
 function AppShell() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
-  const [view, setView] = useState<View>('lookup')
+  const [targetLanguage, setTargetLanguage] = useState<TargetLanguage>(readTargetLanguage)
+  const [sourceLanguage, setSourceLanguage] = useState<SourceLanguage>(readSourceLanguage)
+  const [view, setViewState] = useState<View>(viewFromLocation)
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null)
   const [shortcutSettingsOpen, setShortcutSettingsOpen] = useState(false)
+
+  const setView: Navigate = (nextView, payload) => {
+    window.history.pushState({ mnemo: true, previousView: view, payload }, '', routeForView(nextView, payload))
+    setViewState(nextView)
+  }
+
+  const goBack = () => {
+    if (window.history.state?.mnemo && window.history.state?.previousView) {
+      window.history.back()
+      return
+    }
+    window.history.replaceState({ mnemo: true }, '', viewPaths.lookup)
+    setViewState('lookup')
+  }
+
+  useEffect(() => {
+    window.history.replaceState({ ...window.history.state, mnemo: true }, '', window.location.href)
+    const handlePopState = () => setViewState(viewFromLocation())
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -84,6 +139,7 @@ function AppShell() {
   }, [theme])
 
   const nextTheme = theme === 'light' ? 'dark' : 'light'
+  const nextSourceLanguage = sourceLanguageCodes[(sourceLanguageCodes.indexOf(sourceLanguage) + 1) % sourceLanguageCodes.length]
   const muiTheme = useMemo(() => createMnemoTheme(theme), [theme])
 
   return (
@@ -103,6 +159,14 @@ function AppShell() {
             <ListItemIcon>{theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}</ListItemIcon>
             <ListItemText>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</ListItemText>
           </MenuItem>
+          <MenuItem onClick={() => {
+            setSourceLanguage(nextSourceLanguage)
+            window.localStorage.setItem('mnemo-source-language', nextSourceLanguage)
+            setSettingsAnchor(null)
+          }}>
+            <ListItemIcon><Languages size={17} aria-hidden="true" /></ListItemIcon>
+            <ListItemText primary={`Native: ${sourceLanguageNames[sourceLanguage]}`} secondary={`Switch to ${sourceLanguageNames[nextSourceLanguage]}`} />
+          </MenuItem>
           <MenuItem onClick={() => { setShortcutSettingsOpen(true); setSettingsAnchor(null) }}>
             <ListItemIcon><Keyboard size={17} aria-hidden="true" /></ListItemIcon>
             <ListItemText>Keyboard shortcuts</ListItemText>
@@ -118,7 +182,18 @@ function AppShell() {
         <ShortcutSettingsDialog open={shortcutSettingsOpen} onClose={() => setShortcutSettingsOpen(false)} />
       </div>
       <Suspense fallback={<div className="loading-screen"><h1>mnemo</h1><p>Loading view…</p></div>}>
-        <AppContent view={view} setView={setView} />
+        <AppContent
+          view={view}
+          setView={setView}
+          goBack={goBack}
+          targetLanguage={targetLanguage}
+          sourceLanguage={sourceLanguage}
+          onTargetLanguageChange={language => {
+            setTargetLanguage(language)
+            window.localStorage.setItem('mnemo-target-language', language)
+            setView('lookup')
+          }}
+        />
       </Suspense>
     </ThemeProvider>
   )
@@ -130,18 +205,28 @@ function App() {
 
 interface AppContentProps {
   view: View
-  setView: (view: View) => void
+  setView: Navigate
+  goBack: () => void
+  targetLanguage: TargetLanguage
+  sourceLanguage: SourceLanguage
+  onTargetLanguageChange: (language: TargetLanguage) => void
 }
 
-function AppContent({ view, setView }: AppContentProps) {
+function AppContent({ view, setView, goBack, targetLanguage, sourceLanguage, onTargetLanguageChange }: AppContentProps) {
   const [importedWords, setImportedWords] = useState<ImportedWord[]>([])
   const [reviewCurrentIndex, setReviewCurrentIndex] = useState(0)
   const [alreadyKnownImportCount, setAlreadyKnownImportCount] = useState(0)
-  const [reviewReturnView, setReviewReturnView] = useState<'lookup' | 'anki-import'>('lookup')
   const [query, setQuery] = useState('')
+  const [homeMode, setHomeMode] = useState<'lookup' | 'output'>('lookup')
+  const [modeDirection, setModeDirection] = useState<'up' | 'down'>('down')
+  const [languageDirection, setLanguageDirection] = useState<'left' | 'right'>('right')
+  const [motionAxis, setMotionAxis] = useState<'language' | 'mode'>('mode')
   const [results, setResults] = useState<DictEntry[]>([])
-  const [selectedEntry, setSelectedEntry] = useState<DictEntry | null>(null)
+  const [reverseLookupLoading, setReverseLookupLoading] = useState(false)
+  const [reverseLookupError, setReverseLookupError] = useState<string | null>(null)
+  const [selectedEntry, setSelectedEntry] = useState<DictEntry | null>(() => window.history.state?.payload?.entry ?? null)
   const [loading, setLoading] = useState(true)
+  const [switchingLanguage, setSwitchingLanguage] = useState(false)
   const [loadProgress, setLoadProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [entryCount, setEntryCount] = useState(0)
@@ -153,8 +238,27 @@ function AppContent({ view, setView }: AppContentProps) {
   const [syncMessage, setSyncMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [openingFallback, setOpeningFallback] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const nextTargetLanguage = targetLanguageCodes[(targetLanguageCodes.indexOf(targetLanguage) + 1) % targetLanguageCodes.length]
+
+  const switchHomeMode = () => {
+    setMotionAxis('mode')
+    setModeDirection(homeMode === 'lookup' ? 'up' : 'down')
+    setHomeMode(previous => previous === 'lookup' ? 'output' : 'lookup')
+    setSelectedEntry(null)
+    setResults([])
+    inputRef.current?.focus()
+  }
+
+  const switchTargetLanguage = (language: TargetLanguage) => {
+    setMotionAxis('language')
+    setLanguageDirection(language === 'ja' ? 'left' : 'right')
+    setSwitchingLanguage(true)
+    setResults([])
+    onTargetLanguageChange(language)
+  }
 
   useShortcut('homeVocabulary', () => setView('import'), view === 'lookup')
+  useShortcut('homeOutput', switchHomeMode, view === 'lookup')
   useShortcut('homeDictionaryImport', () => setView('dictionary-import'), view === 'lookup')
   useShortcut('homeResume', () => setView('review'), view === 'lookup' && importedWords.length > 0)
   useShortcut('homeCardPreview', () => setView('card-preview'), view === 'lookup' && savedCardCount > 0)
@@ -166,110 +270,182 @@ function AppContent({ view, setView }: AppContentProps) {
     if (!word || openingFallback) return
     setOpeningFallback(true)
     try {
-      const OpenCC = await import('opencc-js/t2cn')
-      const simplified = OpenCC.Converter({ from: 'tw', to: 'cn' })(word)
-      setSelectedEntry({
+      let alternate = word
+      if (targetLanguage === 'zh') {
+        const OpenCC = await import('opencc-js/t2cn')
+        alternate = OpenCC.Converter({ from: 'tw', to: 'cn' })(word) || word
+      }
+      const entry: DictEntry = {
         t: word,
-        s: simplified || word,
+        s: alternate,
         p: '',
         d: [],
-        definitionLanguage: 'en',
+        definitionLanguage: sourceLanguage,
+        targetLanguage,
         source: 'AI fallback',
-      })
+      }
+      setSelectedEntry(entry)
+      setView('word', { entry })
     } finally {
       setOpeningFallback(false)
     }
   }
 
-  // Initialize database on mount
+  // Initialize the selected study dictionary.
   useEffect(() => {
+    let active = true
     async function init() {
-      // If already initializing, wait for it
-      if (initPromise) {
-        await initPromise;
-        if (dbInstance) {
-          const tx = dbInstance.transaction('entries', 'readonly');
-          const count = await tx.store.count();
-          setEntryCount(count);
-          setLoading(false);
-        }
-        return;
-      }
-      
-      // Start initialization
-      initPromise = (async () => {
-        try {
-          dbInstance = await openMnemoDB()
-          await backfillCardFrequencyRanks(dbInstance)
+      setLoadProgress(0)
+      setError(null)
+      try {
+        if (!initPromise) initPromise = openMnemoDB().then(db => { dbInstance = db; return undefined })
+        await initPromise
+        if (!dbInstance) throw new Error('Dictionary database is not available.')
+        const needsInitialImport = !await isDictLoaded(dbInstance, targetLanguage)
+        setLoading(needsInitialImport)
+        setSwitchingLanguage(!needsInitialImport)
+        await backfillCardFrequencyRanks(dbInstance)
 
-          await pruneSyncedReviewQueue(dbInstance)
-          const savedQueue = await loadReviewQueue(dbInstance)
-          if (savedQueue && savedQueue.words.length > 0) {
-            setImportedWords(savedQueue.words)
-            setReviewCurrentIndex(savedQueue.currentIndex)
-            setAlreadyKnownImportCount(savedQueue.alreadyKnownCount ?? 0)
+        await pruneSyncedReviewQueue(dbInstance, targetLanguage)
+        const savedQueue = await loadReviewQueue(dbInstance, targetLanguage)
+        if (savedQueue && savedQueue.words.length > 0) {
+          setImportedWords(savedQueue.words)
+          setReviewCurrentIndex(savedQueue.currentIndex)
+          setAlreadyKnownImportCount(savedQueue.alreadyKnownCount ?? 0)
+        } else {
+          setImportedWords([])
+          setReviewCurrentIndex(0)
+          setAlreadyKnownImportCount(0)
+        }
+
+        const profile = targetLanguages[targetLanguage]
+        if (!await isDictLoaded(dbInstance, targetLanguage)) {
+          let dictionaryInit = dictionaryInitPromises.get(targetLanguage)
+          if (!dictionaryInit) {
+            dictionaryInit = loadDictionary(dbInstance, profile.dictionaryUrl, targetLanguage, (current, total) => {
+              if (active) setLoadProgress(Math.round((current / total) * 100))
+            }).finally(() => dictionaryInitPromises.delete(targetLanguage))
+            dictionaryInitPromises.set(targetLanguage, dictionaryInit)
           }
-          
-          const loaded = await isDictLoaded(dbInstance)
-          
-          if (!loaded) {
-            await loadDictionary(dbInstance, '/cedict.json', (current, total) => {
-              setLoadProgress(Math.round((current / total) * 100))
-            })
-          }
-          
-          const tx = dbInstance.transaction('entries', 'readonly')
-          const count = await tx.store.count()
-          setEntryCount(count)
-          
-          // Count cards
-          const cards = await dbInstance.getAll('cards')
-          const synced = cards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced').length
-          setSavedCardCount(cards.length)
-          setSyncedCardCount(synced)
-          setReadyCardCount(cards.length - synced)
-          
-          setLoading(false)
-          inputRef.current?.focus()
-        } catch (err) {
+          await dictionaryInit
+        }
+        if (!active) return
+        const cachedEntryCount = await dbInstance.get('meta', `dictEntryCount:${targetLanguage}`) as string | number | undefined
+        if (Number.isFinite(Number(cachedEntryCount))) {
+          setEntryCount(Number(cachedEntryCount))
+        } else {
+          const counted = await countDictionaryEntries(dbInstance, targetLanguage)
+          await dbInstance.put('meta', String(counted), `dictEntryCount:${targetLanguage}`)
+          setEntryCount(counted)
+        }
+
+        const cards = await dbInstance.getAll('cards')
+        const selectedCards = cards.filter(card => card.language === targetLanguage)
+        const synced = selectedCards.filter(card => (card.syncState ?? (card.anki ? 'synced' : 'ready')) === 'synced').length
+        setSavedCardCount(selectedCards.length)
+        setSyncedCardCount(synced)
+        setReadyCardCount(selectedCards.length - synced)
+        setSelectedEntry(null)
+        setResults([])
+        setLoading(false)
+        setSwitchingLanguage(false)
+        inputRef.current?.focus()
+      } catch (err) {
+        if (active) {
           setError(err instanceof Error ? err.message : 'Failed to load dictionary')
           setLoading(false)
+          setSwitchingLanguage(false)
         }
-      })();
-      
-      await initPromise;
+      }
     }
-    
-    init()
-  }, [])
+    void init()
+    return () => { active = false }
+  }, [targetLanguage])
+
+  useEffect(() => {
+    if (view !== 'word') return
+    const entry = window.history.state?.payload?.entry as DictEntry | undefined
+    if (entry) setSelectedEntry(entry)
+  }, [view])
+
+  useEffect(() => {
+    if (view !== 'word' || selectedEntry || loading || !dbInstance) return
+    const routeWord = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).at(-1) ?? '')
+    if (!routeWord) return
+    let active = true
+    void search(dbInstance, routeWord, 20, targetLanguage).then(matches => {
+      if (!active) return
+      setSelectedEntry(matches.find(entry => entry.t === routeWord || entry.s === routeWord) ?? matches[0] ?? null)
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [view, selectedEntry, loading, targetLanguage])
 
   // Search when query changes
   useEffect(() => {
+    let active = true
+    let timeout: number | undefined
     async function doSearch() {
-      if (!dbInstance || !query.trim()) {
+      if (!dbInstance || !query.trim() || homeMode === 'output') {
         setResults([])
+        setReverseLookupError(null)
+        setReverseLookupLoading(false)
         return
       }
-      
-      const found = await search(dbInstance, query.trim())
+      const value = query.trim()
+      const found = await search(dbInstance, value, 20, targetLanguage)
+      if (!active) return
       setResults(found)
+      setReverseLookupError(null)
+      if (found.length > 0) return
+      setReverseLookupLoading(true)
+      timeout = window.setTimeout(async () => {
+        try {
+          const resolved = await getEnrichment(dbInstance as IDBPDatabase<any>, {
+            word: value,
+            task: 'word_lookup',
+            language: targetLanguage,
+            sourceLanguage,
+          })
+          if (!active) return
+          const candidates = await Promise.all((resolved.wordLookup ?? []).map(async candidate => {
+            const pronunciation = targetLanguage === 'zh' ? (await getChinesePronunciation(candidate.word)).pinyin : candidate.reading || candidate.simplified || candidate.word
+            return {
+              t: candidate.word,
+              s: candidate.simplified || candidate.word,
+              p: pronunciation,
+              d: [candidate.definition],
+              definitionLanguage: sourceLanguage,
+              targetLanguage,
+              source: 'AI source-language lookup',
+            }
+          }))
+          setResults(candidates)
+        } catch (requestError) {
+          if (active) setReverseLookupError(requestError instanceof Error ? requestError.message : 'Could not resolve the source-language lookup.')
+        } finally {
+          if (active) setReverseLookupLoading(false)
+        }
+      }, 450)
     }
-    
-    doSearch()
-  }, [query])
+    void doSearch()
+    return () => {
+      active = false
+      if (timeout !== undefined) window.clearTimeout(timeout)
+    }
+  }, [query, homeMode, targetLanguage, sourceLanguage, view])
 
   // Loading screen
   if (loading) {
     return (
       <div className="loading-screen">
         <h1>mnemo</h1>
-        <p>Loading dictionary...</p>
-        {loadProgress > 0 && (
-          <div className="progress-bar">
-            <div className="progress-fill" style={{ width: `${loadProgress}%` }} />
-          </div>
-        )}
-        <p className="progress-text">{loadProgress}%</p>
+        <p>{loadProgress > 0 ? 'Loading dictionary...' : `Preparing ${targetLanguages[targetLanguage].name} dictionary...`}</p>
+        <LinearProgress
+          className="loading-screen-progress"
+          variant={loadProgress > 0 ? 'determinate' : 'indeterminate'}
+          value={loadProgress}
+        />
+        <p className="progress-text">{loadProgress > 0 ? `${loadProgress}%` : 'This only happens on the first load.'}</p>
       </div>
     )
   }
@@ -290,6 +466,7 @@ function AppContent({ view, setView }: AppContentProps) {
     return (
       <ImportView
         db={dbInstance}
+        targetLanguage={targetLanguage}
         onImportKnownWords={async (file) => {
           if (!dbInstance) return
 
@@ -298,7 +475,7 @@ function AppContent({ view, setView }: AppContentProps) {
             const words = Array.isArray(payload) ? payload : payload.words
             if (!Array.isArray(words)) throw new Error('JSON does not contain a words array')
 
-            const added = await importKnownWords(dbInstance, words)
+            const added = await importKnownWords(dbInstance, words, targetLanguage)
             window.alert(`Imported ${added} new known words from Anki.`)
           } catch (err) {
             window.alert(err instanceof Error ? err.message : 'Could not import known words.')
@@ -309,21 +486,20 @@ function AppContent({ view, setView }: AppContentProps) {
         onImport={async (words) => {
           if (!dbInstance) return
 
-          const unknownWords = await filterKnownWords(dbInstance, words)
+          const unknownWords = await filterKnownWords(dbInstance, words, targetLanguage)
 
           if (unknownWords.length === 0) {
             window.alert('All imported words are already in your vocabulary.')
             return
           }
 
-          const queue = await mergeReviewQueue(dbInstance, unknownWords, words.length - unknownWords.length)
+          const queue = await mergeReviewQueue(dbInstance, unknownWords, words.length - unknownWords.length, targetLanguage)
           setImportedWords(queue.words)
           setReviewCurrentIndex(queue.currentIndex)
           setAlreadyKnownImportCount(queue.alreadyKnownCount ?? 0)
-          setReviewReturnView('lookup')
           setView('review')
         }}
-        onBack={() => setView('lookup')}
+        onBack={goBack}
       />
     )
   }
@@ -331,7 +507,8 @@ function AppContent({ view, setView }: AppContentProps) {
   if (view === 'dictionary-import' && dbInstance) {
     return (
       <DictionaryImportView
-        onBack={() => setView('lookup')}
+        targetLanguage={targetLanguage}
+        onBack={goBack}
         onImportDictionary={async file => {
           if (!dbInstance) throw new Error('Dictionary database is not available.')
           const count = await importMoeDictionary(dbInstance, JSON.parse(await file.text()))
@@ -354,7 +531,7 @@ function AppContent({ view, setView }: AppContentProps) {
     return (
       <AnkiImportView
         db={activeDb}
-        onBack={() => setView('import')}
+        onBack={goBack}
         onLearnedWords={async words => {
           const added = await importKnownWords(
             activeDb,
@@ -364,21 +541,21 @@ function AppContent({ view, setView }: AppContentProps) {
               traditional: word.word,
               source: 'anki',
             })),
+            targetLanguage,
           )
           setView('anki-import')
           return added
         }}
         onSuspendedWords={async words => {
-          const unknownWords = await filterKnownWords(activeDb, words)
+          const unknownWords = await filterKnownWords(activeDb, words, targetLanguage)
           if (unknownWords.length === 0) {
             window.alert('All selected suspended words are already in your vocabulary.')
             return
           }
-          const queue = await mergeReviewQueue(activeDb, unknownWords.map(word => ({ ...word, importOrigin: 'anki' as const })), words.length - unknownWords.length)
+          const queue = await mergeReviewQueue(activeDb, unknownWords.map(word => ({ ...word, importOrigin: 'anki' as const })), words.length - unknownWords.length, targetLanguage)
           setImportedWords(queue.words)
           setReviewCurrentIndex(queue.currentIndex)
           setAlreadyKnownImportCount(queue.alreadyKnownCount ?? 0)
-          setReviewReturnView('anki-import')
           setView('review')
         }}
       />
@@ -391,25 +568,27 @@ function AppContent({ view, setView }: AppContentProps) {
       <ReviewView
         words={importedWords}
         db={dbInstance}
+        targetLanguage={targetLanguage}
+        sourceLanguage={sourceLanguage}
         alreadyKnownCount={alreadyKnownImportCount}
         initialIndex={reviewCurrentIndex}
         onExit={() => {
           void refreshCardSummary()
-          setView(reviewReturnView)
+          goBack()
         }}
         onDone={() => {
-          if (dbInstance) void clearReviewQueue(dbInstance)
+          if (dbInstance) void clearReviewQueue(dbInstance, targetLanguage)
           setImportedWords([])
           setReviewCurrentIndex(0)
           void refreshCardSummary()
-          setView(reviewReturnView)
+          goBack()
         }}
       />
     )
   }
 
   if (view === 'anki-vocabulary' && dbInstance) {
-    return <AnkiVocabularyBuilder db={dbInstance} onBack={() => setView('import')} />
+    return <AnkiVocabularyBuilder db={dbInstance} targetLanguage={targetLanguage} onBack={goBack} />
   }
 
   if (view === 'card-preview' && dbInstance) {
@@ -419,19 +598,31 @@ function AppContent({ view, setView }: AppContentProps) {
       syncMessage={syncMessage}
       onBack={() => {
         void refreshCardSummary()
-        setView('lookup')
+        goBack()
       }}
     />
   }
 
   if (view === 'glyph-preview') {
-    return <GlyphPreview onBack={() => setView('lookup')} />
+    return <GlyphPreview onBack={goBack} />
+  }
+
+  if (view === 'word' && dbInstance) {
+    if (!selectedEntry) return <div className="loading-screen"><h1>mnemo</h1><p>Loading word…</p></div>
+    return <WordDetail entry={selectedEntry} db={dbInstance} targetLanguage={targetLanguage} sourceLanguage={sourceLanguage} onClose={goBack} onCardAdded={refreshCardSummary} />
+  }
+
+  if (view === 'output' && dbInstance) {
+    const prompt = (window.history.state?.payload?.prompt as string | undefined)
+      ?? new URLSearchParams(window.location.search).get('prompt')
+      ?? query
+    return <OutputBuilder db={dbInstance} initialPrompt={prompt.trim()} targetLanguage={targetLanguage} sourceLanguage={sourceLanguage} onClose={goBack} onCardAdded={refreshCardSummary} />
   }
 
   async function refreshCardSummary() {
     if (!dbInstance) return
     const cards = await dbInstance.getAll('cards')
-    const queue = await pruneSyncedReviewQueue(dbInstance)
+    const queue = await pruneSyncedReviewQueue(dbInstance, targetLanguage)
     setImportedWords(queue?.words ?? [])
     setReviewCurrentIndex(queue?.currentIndex ?? 0)
     setAlreadyKnownImportCount(queue?.alreadyKnownCount ?? 0)
@@ -481,7 +672,32 @@ function AppContent({ view, setView }: AppContentProps) {
   return (
     <div className={`app ${results.length > 0 ? 'has-results' : 'is-empty'}`}>
       <header>
-        <h1>mnemo</h1>
+        <div className="home-brand-row">
+          <h1>mnemo</h1>
+          <button
+            type="button"
+            className="home-language-switch"
+            aria-label={`Study ${targetLanguages[targetLanguage].name}; switch to ${targetLanguages[nextTargetLanguage].name}`}
+            title={`Study ${targetLanguages[targetLanguage].name}; switch to ${targetLanguages[nextTargetLanguage].name}`}
+            onClick={() => switchTargetLanguage(nextTargetLanguage)}
+          >
+            <Languages size={14} aria-hidden="true" />
+            <span>{targetLanguages[targetLanguage].shortName}</span>
+          </button>
+          <button
+            type="button"
+            className={`home-mode-switch ${homeMode === 'output' ? 'is-output' : ''}`}
+            aria-label={homeMode === 'output' ? 'Switch to word lookup' : 'Switch to phrase output'}
+            aria-pressed={homeMode === 'output'}
+            title={homeMode === 'output' ? 'Switch to word lookup' : 'Switch to phrase output'}
+            onClick={switchHomeMode}
+          >
+            <span className="home-mode-switch-track">
+              <span className="home-mode-switch-thumb" />
+              <span className="home-mode-switch-icon">{homeMode === 'output' ? <MessageSquare size={13} /> : <Search size={13} />}</span>
+            </span>
+          </button>
+        </div>
         {savedCardCount > 0 && (
           <div className="card-sync-status-link">
             <Button className="card-sync-preview-link" size="small" onClick={() => setView('card-preview')}>
@@ -509,7 +725,7 @@ function AppContent({ view, setView }: AppContentProps) {
               const current = syncProgress.find(item => item.state === 'syncing')
               return current ? (
                 <>
-                  <span lang="zh-Hant">{current.word}</span>
+                  <span lang={targetLanguages[targetLanguage].htmlLang}>{current.word}</span>
                   <span>Syncing {current.index}/{current.total}…</span>
                 </>
               ) : null
@@ -523,7 +739,7 @@ function AppContent({ view, setView }: AppContentProps) {
             <div>
               {syncProgress.map(item => (
                 <div className={`home-sync-progress-item is-${item.state}`} key={item.id}>
-                  <span lang="zh-Hant">{item.word}</span>
+                  <span lang={targetLanguages[targetLanguage].htmlLang}>{item.word}</span>
                   <span>{item.state}{item.operation ? ` · ${item.operation}` : ''}</span>
                   {item.message && <small>{item.message}</small>}
                 </div>
@@ -533,13 +749,29 @@ function AppContent({ view, setView }: AppContentProps) {
         )}
       </header>
       
-      <div className="search-container">
+      <div
+        className={`search-container home-search-shell is-${homeMode} enter-${modeDirection} language-enter-${languageDirection}`}
+        data-motion={motionAxis}
+        key={`${targetLanguage}:${homeMode}`}
+      >
+        {switchingLanguage && (
+          <div className="home-language-loading" role="status">
+            <CircularProgress size={12} thickness={5} />
+            Switching to {targetLanguages[targetLanguage].name}…
+          </div>
+        )}
         <TextField
           inputRef={inputRef}
           className="search-input"
-          placeholder="輸入中文..."
+          placeholder={homeMode === 'lookup' ? `Search ${targetLanguages[targetLanguage].name} or ${sourceLanguageNames[sourceLanguage]}...` : "I'd like to say..."}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={event => {
+            if (homeMode === 'output' && event.key === 'Enter' && query.trim()) {
+              event.preventDefault()
+              setView('output', { prompt: query.trim() })
+            }
+          }}
           fullWidth
           slotProps={{
             htmlInput: {
@@ -548,12 +780,37 @@ function AppContent({ view, setView }: AppContentProps) {
               autoCapitalize: 'off',
               spellCheck: false,
             },
+            input: homeMode === 'output' ? {
+              endAdornment: <InputAdornment position="end">
+                <IconButton
+                  size="small"
+                  onClick={() => setView('output', { prompt: query.trim() })}
+                  disabled={!query.trim()}
+                  aria-label="Build output card"
+                  title="Build output card"
+                >
+                  <ArrowRight size={17} aria-hidden="true" />
+                </IconButton>
+              </InputAdornment>,
+            } : undefined,
           }}
         />
-        <p className="entry-count">{entryCount.toLocaleString()} dictionary entries</p>
+        {homeMode === 'lookup' ? (
+          <p className="entry-count" role={reverseLookupLoading ? 'status' : undefined}>
+            {switchingLanguage ? <><CircularProgress size={12} thickness={5} /> Switching dictionaries…</> : reverseLookupLoading ? <><CircularProgress size={12} thickness={5} /> Finding {targetLanguages[targetLanguage].name} matches…</> : `${entryCount.toLocaleString()} ${targetLanguages[targetLanguage].name} entries`}
+          </p>
+        ) : (
+          <p className="entry-count">One word → Reading card · Phrase + context → Output practice</p>
+        )}
+        {reverseLookupError && <p className="reverse-lookup-error" role="alert">{reverseLookupError}</p>}
       </div>
 
-      <nav className="home-path-actions" aria-label="Mnemo workflows">
+      <nav
+        className={`home-path-actions home-language-actions language-enter-${languageDirection}`}
+        data-motion={motionAxis}
+        key={`workflow-actions:${targetLanguage}`}
+        aria-label="Mnemo workflows"
+      >
         <Button variant="outlined" onClick={() => setView('import')} startIcon={<Upload size={17} aria-hidden="true" />}>
           Vocabulary <ShortcutHint id="homeVocabulary" />
         </Button>
@@ -568,7 +825,7 @@ function AppContent({ view, setView }: AppContentProps) {
       </nav>
 
       <div className="results">
-        {results.length === 0 && query && (
+        {homeMode === 'lookup' && !reverseLookupLoading && results.length === 0 && query && (
           <div className="no-results-fallback">
             <p className="no-results">No dictionary result for "{query}"</p>
             <Button variant="outlined" onClick={() => void openFallbackEntry()} disabled={openingFallback}>
@@ -577,46 +834,41 @@ function AppContent({ view, setView }: AppContentProps) {
           </div>
         )}
         
-        {results.map((entry, i) => (
+        {homeMode === 'lookup' && results.map((entry, i) => (
           <article
             key={`${entry.t}-${entry.p}-${i}`}
             className="result-card clickable"
             role="button"
             tabIndex={0}
             aria-label={`Open details for ${entry.t}: ${entry.d[0] ?? ''}`}
-            onClick={() => setSelectedEntry(entry)}
+            onClick={() => {
+              setSelectedEntry(entry)
+              setView('word', { entry })
+            }}
             onKeyDown={event => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 setSelectedEntry(entry)
+                setView('word', { entry })
               }
             }}
           >
             <div className="characters">
-              <span className="traditional">{entry.t}</span>
+              <span className="traditional" lang={targetLanguages[targetLanguage].htmlLang}>{entry.t}</span>
               {entry.t !== entry.s && (
-                <span className="simplified">({entry.s})</span>
+                <span className="simplified" lang={targetLanguage === 'zh' ? 'zh-Hans' : 'ja'}>({entry.s})</span>
               )}
             </div>
             <div className="pinyin">{entry.p}</div>
             <ul className="definitions">
               {entry.d.map((def, j) => (
-                <li key={j} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{def}</li>
+                <li key={j} lang={entry.definitionLanguage === targetLanguage ? targetLanguages[targetLanguage].htmlLang : undefined}>{def}</li>
               ))}
             </ul>
           </article>
         ))}
       </div>
 
-      {/* Word detail modal */}
-      {selectedEntry && dbInstance && (
-        <WordDetail
-          entry={selectedEntry}
-          db={dbInstance}
-          onClose={() => setSelectedEntry(null)}
-          onCardAdded={refreshCardSummary}
-        />
-      )}
     </div>
   )
 }

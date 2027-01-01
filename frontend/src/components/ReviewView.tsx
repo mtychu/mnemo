@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { Check, ChevronRight, List, Plus, Search as SearchIcon, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, List, Plus, Search as SearchIcon, Undo2, Volume2, X } from 'lucide-react'
 import { Accordion, AccordionDetails, AccordionSummary, Button, Checkbox, FormControlLabel, IconButton, TextField } from '@mui/material'
 import { isDictionaryWord, isWordKnown, lookupWithVariants, search } from '../db/dictionary'
 import type { DictEntry } from '../db/dictionary'
 import type { IDBPDatabase } from 'idb'
 import type { ImportedWord } from './ImportView'
 import { getEnrichment, type ContentLanguage, type EnrichmentTask, type ExampleResponse } from '../api/enrichment'
-import { getChinesePronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
+import { getPronunciation, getDictionaryPronunciations, getSentencePronunciations, type ChinesePronunciation } from '../api/pronunciation'
+import type { SourceLanguage, TargetLanguage } from '../languages'
+import { sourceLanguageNames, targetLanguages } from '../languages'
 import { getChineseFrequencyRank } from '../api/frequency'
 import { tokenizeChinese } from '../api/anki'
 import { useSpeech } from '../api/useSpeech'
@@ -22,6 +24,8 @@ import './ReviewView.css'
 interface ReviewViewProps {
   words: ImportedWord[]
   db: IDBPDatabase<any>
+  targetLanguage: TargetLanguage
+  sourceLanguage: SourceLanguage
   alreadyKnownCount: number
   initialIndex?: number
   onExit: () => void
@@ -68,7 +72,7 @@ interface ReviewUndoStep {
 
 type MobilePanel = 'queue' | 'dictionary' | null
 
-function ReviewQueue({ words, currentIndex }: { words: ImportedWord[]; currentIndex: number }) {
+function ReviewQueue({ words, currentIndex, targetLanguage }: { words: ImportedWord[]; currentIndex: number; targetLanguage: TargetLanguage }) {
   const currentItemRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     currentItemRef.current?.scrollIntoView({ block: 'nearest' })
@@ -83,7 +87,7 @@ function ReviewQueue({ words, currentIndex }: { words: ImportedWord[]; currentIn
           key={`${item.word}-${index}`}
         >
           <span className="review-queue-index">{index + 1}</span>
-          <span className="review-queue-word" lang="zh-Hant">{item.word}</span>
+          <span className="review-queue-word" lang={targetLanguages[targetLanguage].htmlLang}>{item.word}</span>
           {item.context && <span className="review-queue-context">{item.context}</span>}
         </div>
       ))}
@@ -91,7 +95,7 @@ function ReviewQueue({ words, currentIndex }: { words: ImportedWord[]; currentIn
   )
 }
 
-function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<any>; queuedWords: ImportedWord[]; onAddWord: (word: string) => void }) {
+function DictionarySidebar({ db, targetLanguage, queuedWords, onAddWord }: { db: IDBPDatabase<any>; targetLanguage: TargetLanguage; queuedWords: ImportedWord[]; onAddWord: (word: string) => void }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DictEntry[]>([])
   const [loading, setLoading] = useState(false)
@@ -108,7 +112,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
     }
     setLoading(true)
     setError(null)
-    void search(db, trimmed, 20).then(found => {
+    void search(db, trimmed, 20, targetLanguage).then(found => {
       if (active) setResults(found)
     }).catch(requestError => {
       if (active) setError(requestError instanceof Error ? requestError.message : 'Dictionary search failed.')
@@ -116,7 +120,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [db, query])
+  }, [db, query, targetLanguage])
 
   return (
     <div className="dictionary-sidebar-content">
@@ -128,7 +132,7 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
           type="search"
           value={query}
           onChange={event => setQuery(event.target.value)}
-          placeholder="Search Chinese or an entry"
+          placeholder={`Search ${targetLanguages[targetLanguage].name} or an entry`}
           slotProps={{ htmlInput: { autoComplete: 'off' } }}
           size="small"
           fullWidth
@@ -145,8 +149,8 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
           return (
           <article className="dictionary-sidebar-result" key={`${entry.t}-${entry.s}-${entry.p}-${index}`}>
             <div className="dictionary-result-heading">
-              <strong lang="zh-Hant">{entry.t}</strong>
-              {entry.t !== entry.s && <span lang="zh-Hans">({entry.s})</span>}
+              <strong lang={targetLanguages[targetLanguage].htmlLang}>{entry.t}</strong>
+              {entry.t !== entry.s && <span lang={targetLanguage === 'zh' ? 'zh-Hans' : targetLanguages[targetLanguage].htmlLang}>({entry.s})</span>}
               <IconButton
                 className="dictionary-add-queue-btn"
                 onClick={() => onAddWord(entry.t)}
@@ -157,10 +161,10 @@ function DictionarySidebar({ db, queuedWords, onAddWord }: { db: IDBPDatabase<an
                 {queued ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
               </IconButton>
             </div>
-            <PronunciationDetails text={entry.t} dictionaryReading={entry.p} />
-            <ul className={entry.definitionLanguage === 'zh' ? 'dictionary-result-definitions target-language' : 'dictionary-result-definitions'}>
+            <PronunciationDetails text={entry.t} targetLanguage={targetLanguage} dictionaryReading={entry.p} />
+            <ul className={entry.definitionLanguage === targetLanguage ? 'dictionary-result-definitions target-language' : 'dictionary-result-definitions'}>
               {entry.d.map((definition, definitionIndex) => (
-                <li key={definitionIndex} lang={entry.definitionLanguage === 'zh' ? 'zh-Hant' : undefined}>{definition}</li>
+                <li key={definitionIndex} lang={entry.definitionLanguage === targetLanguage ? targetLanguages[targetLanguage].htmlLang : undefined}>{definition}</li>
               ))}
             </ul>
             {entry.source && <p className="dictionary-result-source">{entry.source}</p>}
@@ -180,20 +184,26 @@ function handleCardClick(event: MouseEvent<HTMLElement>, select: () => void) {
   select()
 }
 
-export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadings, children }: {
+export function PronunciationDetails({ text, targetLanguage = 'zh', dictionaryReading, dictionaryDb, sentenceWord, sentenceReadings, defaultOpen = false, children }: {
   text: string
+  targetLanguage?: TargetLanguage
   dictionaryReading?: string
   dictionaryDb?: IDBPDatabase<any>
   sentenceWord?: string
   sentenceReadings?: string[]
+  defaultOpen?: boolean
   children?: ReactNode
 }) {
   const [readings, setReadings] = useState<ChinesePronunciation[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [readingError, setReadingError] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [attempt, setAttempt] = useState(0)
   const sentenceReadingsKey = JSON.stringify(sentenceReadings ?? [])
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true)
+  }, [defaultOpen])
 
   useEffect(() => {
     if (!open) return
@@ -203,12 +213,16 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
     setReadings(null)
     const resolveReadings = async () => {
       if (dictionaryDb) {
-        const entries = await lookupWithVariants(dictionaryDb, text)
+        const entries = await lookupWithVariants(dictionaryDb, text, targetLanguage)
+        if (targetLanguage === 'ja') return entries.map(entry => ({ pinyin: entry.p, zhuyin: '' })).filter(reading => reading.pinyin)
         const dictionaryReadings = await getDictionaryPronunciations(entries.map(entry => entry.p))
-        return dictionaryReadings.length ? dictionaryReadings : [await getChinesePronunciation(text)]
+        return dictionaryReadings.length ? dictionaryReadings : [await getPronunciation(text, targetLanguage)]
       }
-      if (sentenceWord) return getSentencePronunciations(text, sentenceWord, JSON.parse(sentenceReadingsKey) as string[])
-      return [await getChinesePronunciation(text, dictionaryReading)]
+      if (sentenceWord) {
+        if (targetLanguage === 'ja') return [{ pinyin: dictionaryReading || JSON.parse(sentenceReadingsKey)[0] || '', zhuyin: '' }]
+        return getSentencePronunciations(text, sentenceWord, JSON.parse(sentenceReadingsKey) as string[])
+      }
+      return [await getPronunciation(text, targetLanguage, dictionaryReading)]
     }
     void resolveReadings().then(result => {
       if (active) setReadings(result)
@@ -218,7 +232,7 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [open, text, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadingsKey, attempt])
+  }, [open, text, targetLanguage, dictionaryReading, dictionaryDb, sentenceWord, sentenceReadingsKey, attempt])
 
   return (
     <Accordion
@@ -228,15 +242,15 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
       disableGutters
       elevation={0}
     >
-      <AccordionSummary aria-label="Show Pinyin and Zhuyin" title="Pinyin and Zhuyin" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
-        <span aria-hidden="true">ㄅ</span>
+      <AccordionSummary aria-label={`Show ${targetLanguages[targetLanguage].readingLabel}`} title={targetLanguages[targetLanguage].readingLabel} expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+        <span aria-hidden="true">{targetLanguage === 'ja' ? '読' : 'ㄅ'}</span>
       </AccordionSummary>
       <AccordionDetails className="reveal-content">
         {loading && <p>Loading reading…</p>}
         {readings && readings.length > 1 && <p>Possible readings</p>}
         {readings?.map(reading => (
           <div className="pronunciation-reading" key={`${reading.pinyin}:${reading.zhuyin}`}>
-            <p>{reading.pinyin}</p><p lang="zh-Bopo">{reading.zhuyin}</p>
+            <p>{reading.pinyin}</p>{reading.zhuyin && <p lang="zh-Bopo">{reading.zhuyin}</p>}
           </div>
         ))}
         {readingError && <p role="alert">{readingError} <Button size="small" onClick={() => setAttempt(previous => previous + 1)}>Retry</Button></p>}
@@ -256,7 +270,7 @@ export function PronunciationDetails({ text, dictionaryReading, dictionaryDb, se
  * 4. Optional: "More context" for AI enrichment
  * 5. "Got it" to continue
  */
-export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onExit, onDone }: ReviewViewProps) {
+export function ReviewView({ words, db, targetLanguage, sourceLanguage, alreadyKnownCount, initialIndex = 0, onExit, onDone }: ReviewViewProps) {
   const { play, loadingText } = useSpeech()
   const [reviewWords, setReviewWords] = useState<ImportedWord[]>(() => [...words])
   const [currentIndex, setCurrentIndex] = useState(() => Math.min(initialIndex, Math.max(0, words.length - 1)))
@@ -283,9 +297,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   const [exampleDifficulty, setExampleDifficulty] = useState<ExampleDifficulty>(readExampleDifficulty)
   const [exampleCount, setExampleCount] = useState<ExampleCount>(readExampleCount)
   const [exampleError, setExampleError] = useState<string | null>(null)
-  const [nuances, setNuances] = useState<NuanceValues>({ en: null, zh: null })
-  const [nuanceOpen, setNuanceOpen] = useState<NuanceOpen>({ en: false, zh: false })
-  const [nuanceErrors, setNuanceErrors] = useState<NuanceValues>({ en: null, zh: null })
+  const [nuances, setNuances] = useState<NuanceValues>({ en: null, zh: null, ja: null })
+  const [nuanceOpen, setNuanceOpen] = useState<NuanceOpen>({ en: false, zh: false, ja: false })
+  const [nuanceErrors, setNuanceErrors] = useState<NuanceValues>({ en: null, zh: null, ja: null })
   const [nuanceLoading, setNuanceLoading] = useState<ContentLanguage | null>(null)
   const [loadingLookup, setLoadingLookup] = useState(false)
   const [loadingTask, setLoadingTask] = useState<EnrichmentTask | null>(null)
@@ -301,15 +315,19 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   const history = useRef<ReviewUndoStep[]>([])
   const restoredNuance = useRef<{ word: string; definitions: string; values: NuanceValues; open: NuanceOpen } | null>(null)
 
-  const currentWord = reviewWords[currentIndex]
-  const progress = ((currentIndex) / reviewWords.length) * 100
-  const { target: targetChoices, localEnglish: dictionaryEnglishChoices, english: englishChoices, selectable } = groupMeanings(senseChoices, englishDefinitions)
+  const currentWord = reviewWords[currentIndex] ?? { word: '', context: '', importOrigin: 'text-analysis' as const }
+  const progress = reviewWords.length ? (currentIndex / reviewWords.length) * 100 : 100
+  const { target: targetChoices, localEnglish: dictionaryEnglishChoices, english: englishChoices, selectable } = groupMeanings(senseChoices, englishDefinitions, targetLanguage, sourceLanguage)
+  const nuanceLanguages = [...new Set([sourceLanguage, targetLanguage])] as SourceLanguage[]
   const hasDictionaryDefinitions = senseChoices.some(choice => choice.entry !== null)
   const selectedSenses = selectable.filter(choice => selectedSenseKeys.includes(choice.key))
   const selectedDefinitions = selectedSenses.map(choice => choice.definition).join('; ')
   const readingEntries = selectedSenses.length > 0 && selectedSenses.every(choice => choice.entry?.p?.trim())
     ? selectedSenses.map(choice => choice.entry as DictEntry)
     : results
+  const headerEntry = state === 'lookup'
+    ? results.find(entry => entry.t === currentWord.word || entry.s === currentWord.word) ?? results[0]
+    : undefined
   const exampleReadings = readingEntries.every(entry => entry.p?.trim()) ? readingEntries.map(entry => entry.p) : []
   const customExample: ExampleResponse | null = customExampleText.trim()
     ? { sentence: customExampleText.trim(), translation: translations[customExampleText.trim()] ?? '', ...customExampleReading, source: 'user' }
@@ -318,11 +336,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
 
   useEffect(() => {
     if (reviewWords.length === 0) {
-      void clearReviewQueue(db)
+      void clearReviewQueue(db, targetLanguage)
       return
     }
-    void saveReviewQueue(db, { words: reviewWords, currentIndex, alreadyKnownCount })
-  }, [db, reviewWords, currentIndex, alreadyKnownCount])
+    void saveReviewQueue(db, { words: reviewWords, currentIndex, alreadyKnownCount }, targetLanguage)
+  }, [db, reviewWords, currentIndex, alreadyKnownCount, targetLanguage])
 
   useEffect(() => {
     let active = true
@@ -367,9 +385,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     setExampleDefinition('')
     setExampleError(null)
     setLoadingExamples(false)
-    setNuances({ en: null, zh: null })
-    setNuanceOpen({ en: false, zh: false })
-    setNuanceErrors({ en: null, zh: null })
+    setNuances({ en: null, zh: null, ja: null })
+    setNuanceOpen({ en: false, zh: false, ja: false })
+    setNuanceErrors({ en: null, zh: null, ja: null })
     setNuanceLoading(null)
     setComponentSuggestions(null)
     setSelectedComponents(new Set())
@@ -451,7 +469,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       setLoadingLookup(false)
       restoredNuance.current = {
         word: reviewWords[previous.index].word,
-        definitions: groupMeanings(previous.senseChoices, previous.englishDefinitions).selectable
+        definitions: groupMeanings(previous.senseChoices, previous.englishDefinitions, targetLanguage, sourceLanguage).selectable
           .filter(choice => previous.selectedSenseKeys.includes(choice.key))
           .map(choice => choice.definition).join('; ') || previous.exampleDefinition,
         values: previous.nuances,
@@ -459,7 +477,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       }
       setNuances(previous.nuances)
       setNuanceOpen(previous.nuanceOpen)
-      setNuanceErrors({ en: null, zh: null })
+      setNuanceErrors({ en: null, zh: null, ja: null })
       setNuanceLoading(null)
       setError(previous.error)
     } catch (requestError) {
@@ -478,9 +496,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       setNuanceOpen(restored.open)
       return
     }
-    setNuances({ en: null, zh: null })
-    setNuanceOpen({ en: false, zh: false })
-    setNuanceErrors({ en: null, zh: null })
+    setNuances({ en: null, zh: null, ja: null })
+    setNuanceOpen({ en: false, zh: false, ja: false })
+    setNuanceErrors({ en: null, zh: null, ja: null })
   }, [currentWord.word, currentWord.context, selectedDefinitions, exampleDefinition])
 
   const handleKnown = async () => {
@@ -489,7 +507,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     setSaving(true)
     setError(null)
     try {
-      const change = await markKnownForReview(db, currentWord.word)
+      const change = await markKnownForReview(db, currentWord.word, targetLanguage)
       rememberAction(snapshot, change)
       setKnownCount(k => k + 1)
       goNext()
@@ -514,7 +532,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         task: 'examples',
         definition,
         userContext: currentWord.context,
-        language: 'zh',
+        language: targetLanguage,
+        sourceLanguage,
+        targetLanguage,
         exampleCount: count,
         includeTranslation: false,
         difficulty,
@@ -541,17 +561,31 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
   const handleLookup = async () => {
     if (state === 'prompt') rememberAction(captureSnapshot())
     const activeRequest = ++requestId.current
-    void play(currentWord.word, 'zh')
+    void play(currentWord.word, targetLanguage)
     setState('lookup')
     setLookupCount(l => l + 1)
     setError(null)
     setLoadingLookup(true)
     try {
-      const exact = await lookupWithVariants(db, currentWord.word)
+      const exact = await lookupWithVariants(db, currentWord.word, targetLanguage)
       if (activeRequest !== requestId.current) return
-      let choices = createSenseChoices(exact)
+      const displayEntries = await Promise.all(exact.map(async entry => {
+        if (entry.definitionLanguage === sourceLanguage || entry.d.length === 0) return entry
+        const translated = await getEnrichment(db, {
+          word: entry.t,
+          task: 'translate_definitions',
+          definitions: entry.d.slice(0, 50),
+          language: sourceLanguage,
+          sourceLanguage,
+          targetLanguage,
+        }).catch(() => null)
+        return translated?.definitions?.length
+          ? { ...entry, d: translated.definitions, definitionLanguage: sourceLanguage }
+          : entry
+      }))
+      let choices = createSenseChoices(displayEntries)
       setDictionaryMiss(choices.length === 0)
-      choices.sort((first, second) => Number(second.entry?.definitionLanguage === 'zh') - Number(first.entry?.definitionLanguage === 'zh'))
+      choices.sort((first, second) => Number(second.entry?.definitionLanguage === targetLanguage) - Number(first.entry?.definitionLanguage === targetLanguage))
       setResults(exact)
       setSenseChoices(choices)
       if (choices.length === 0) {
@@ -559,25 +593,27 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           const result = await getEnrichment(db, {
             word: currentWord.word,
             task: 'definitions',
-            language: 'zh',
+            language: targetLanguage,
+            sourceLanguage,
+            targetLanguage,
             userContext: currentWord.context,
           })
-          if (!result.definitions?.length) throw new Error('No Chinese definition was returned.')
+          if (!result.definitions?.length) throw new Error(`No ${targetLanguages[targetLanguage].name} definition was returned.`)
           const aiChoices = result.definitions.map((definition, index) => ({
-            key: `ai:zh:${index}`,
+            key: `ai:${targetLanguage}:${index}`,
             entry: null,
             definition,
           }))
           choices = [...aiChoices, ...choices]
         } catch (requestError) {
           if (activeRequest !== requestId.current) return
-          setError(requestError instanceof Error ? requestError.message : 'Chinese definition lookup failed.')
+          setError(requestError instanceof Error ? requestError.message : `${targetLanguages[targetLanguage].name} definition lookup failed.`)
         }
       }
       if (activeRequest !== requestId.current) return
       setResults(exact)
       setSenseChoices(choices)
-      const chineseChoices = choices.filter(choice => !choice.entry || choice.entry.definitionLanguage === 'zh')
+      const chineseChoices = choices.filter(choice => !choice.entry || choice.entry.definitionLanguage === targetLanguage)
       const visibleChoices = chineseChoices.length ? chineseChoices : choices
       setSelectedSenseKeys(visibleChoices.length ? [visibleChoices[0].key] : [])
       const definition = choices.map(choice => choice.definition).join('; ').slice(0, 500)
@@ -601,15 +637,17 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       const result = await getEnrichment(db, {
         word: currentWord.word,
         task: 'definitions',
-        language: 'en',
+        language: sourceLanguage,
+        sourceLanguage,
+        targetLanguage,
         userContext: currentWord.context,
       })
       if (activeRequest !== requestId.current) return
-      if (!result.definitions?.length) throw new Error('No English definition was returned.')
+      if (!result.definitions?.length) throw new Error(`No ${targetLanguages[targetLanguage].name} translation was returned.`)
       setEnglishDefinitions(result.definitions)
     } catch (requestError) {
       if (activeRequest === requestId.current) {
-        setEnglishError(requestError instanceof Error ? requestError.message : 'English definition lookup failed.')
+        setEnglishError(requestError instanceof Error ? requestError.message : `${sourceLanguageNames[sourceLanguage]} definition lookup failed.`)
       }
     } finally {
       if (activeRequest === requestId.current) setEnglishLoading(false)
@@ -649,13 +687,16 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       return
     }
     let active = true
-    void getSentencePronunciations(sentence, currentWord.word, exampleReadings).then(([reading]) => {
+    const readingPromise = targetLanguage === 'ja'
+      ? getPronunciation(sentence, targetLanguage)
+      : getSentencePronunciations(sentence, currentWord.word, exampleReadings).then(([reading]) => reading)
+    void readingPromise.then(reading => {
       if (active && reading) setCustomExampleReading(reading)
     }).catch(() => {
       if (active) setCustomExampleReading({ pinyin: '', zhuyin: '' })
     })
     return () => { active = false }
-  }, [customExampleText, currentWord.word, currentWord.context])
+  }, [customExampleText, currentWord.word, currentWord.context, targetLanguage])
 
   const handleTranslation = async (sentence: string) => {
     if (translations[sentence] || translationLoading[sentence]) return
@@ -667,7 +708,9 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         word: currentWord.word,
         task: 'translate_example',
         sentence,
-        language: 'en',
+        language: sourceLanguage,
+        sourceLanguage,
+        targetLanguage,
       })
       if (activeRequest === requestId.current && result.translation) {
         setTranslations(previous => ({ ...previous, [sentence]: result.translation as string }))
@@ -703,31 +746,37 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       s: currentWord.word,
       p: '',
       d: senseChoices.filter(choice => choice.entry === null).map(choice => choice.definition),
+      definitionLanguage: targetLanguage,
+      targetLanguage,
     }
 
     setSaving(true)
     setError(null)
     try {
-      const applicableReadings = await getDictionaryPronunciations(exampleReadings)
+      const applicableReadings = targetLanguage === 'ja'
+        ? [...new Set(exampleReadings.filter(Boolean))].map(reading => ({ pinyin: reading, zhuyin: '' }))
+        : await getDictionaryPronunciations(exampleReadings)
       if (applicableReadings.length > 1) {
         throw new Error('The selected meanings have different pronunciations. Select meanings with one reading before saving.')
       }
       const [wordReading, examples, frequencyRank] = await Promise.all([
         applicableReadings.length === 1
           ? Promise.resolve(applicableReadings[0])
-          : getChinesePronunciation(entry.t, entry.p || undefined),
+          : getPronunciation(entry.t, targetLanguage, entry.p || undefined),
         Promise.all(allExamples.map(async example => ({
           ...example,
           translation: translations[example.sentence] ?? example.translation,
-          ...(await getSentencePronunciations(example.sentence, currentWord.word, exampleReadings))[0],
+          ...(targetLanguage === 'ja'
+            ? await getPronunciation(example.sentence, targetLanguage, example.reading || example.furigana)
+            : (await getSentencePronunciations(example.sentence, currentWord.word, exampleReadings))[0]),
         }))),
-        getChineseFrequencyRank(entry.t, entry.s),
+        targetLanguage === 'zh' ? getChineseFrequencyRank(entry.t, entry.s) : Promise.resolve(undefined),
       ])
       const targetDefinitions = selectedSenses
-        .filter(choice => !choice.entry || choice.entry.definitionLanguage === 'zh')
+        .filter(choice => !choice.entry || choice.entry.definitionLanguage === targetLanguage)
         .map(choice => choice.definition)
       const sourceDefinitions = selectedSenses
-        .filter(choice => choice.entry && choice.entry.definitionLanguage !== 'zh')
+        .filter(choice => choice.entry && choice.entry.definitionLanguage !== targetLanguage)
         .map(choice => choice.definition)
       const selectedSentences = selectedExampleSentences.slice(0, 6)
       const orderedExamples = examples.map(example => {
@@ -743,10 +792,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         pinyin: wordReading.pinyin,
         zhuyin: wordReading.zhuyin,
         dictionarySources: [...new Set(selectedSenses.map(choice => choice.entry?.source).filter((source): source is string => Boolean(source)))],
-        context: nuances.en || nuances.zh ? { nuance: nuances.en ?? nuances.zh ?? '', collocations: [], notes: '' } : undefined,
-        nuanceTranslations: nuances.en || nuances.zh ? {
+        context: nuances[sourceLanguage] || nuances[targetLanguage] ? { nuance: nuances[sourceLanguage] ?? nuances[targetLanguage] ?? '', collocations: [], notes: '' } : undefined,
+        nuanceTranslations: nuances[sourceLanguage] || nuances[targetLanguage] ? {
           ...(nuances.en ? { en: nuances.en } : {}),
           ...(nuances.zh ? { zh: nuances.zh } : {}),
+          ...(nuances.ja ? { ja: nuances.ja } : {}),
         } : undefined,
         examples: orderedExamples,
         example: orderedExamples[primaryIndex],
@@ -754,10 +804,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       })
       card.targetDefinitions = targetDefinitions
       card.sourceDefinitions = sourceDefinitions
+      card.sourceLanguage = sourceLanguage
       card.partOfSpeech = selectedSenses.find(choice => choice.partOfSpeech)?.partOfSpeech
       card.frequencyRank = frequencyRank
       const cardChange = await saveCardWithUndo(db, card)
-      const exampleWordChange = await markSelectedExampleWordsKnown(db, orderedExamples[primaryIndex].sentence, currentWord.word)
+      const exampleWordChange = await markSelectedExampleWordsKnown(db, orderedExamples[primaryIndex].sentence, currentWord.word, targetLanguage)
       rememberAction(snapshot, [cardChange, exampleWordChange])
       goNext()
     } catch (requestError) {
@@ -791,10 +842,10 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     setError(null)
     try {
       const queued = new Set(reviewWords.map(item => item.word))
-      const candidates = [...new Set(tokenizeChinese(currentWord.word))]
-        .filter(word => word !== currentWord.word && !queued.has(word))
+      const candidates = targetLanguage === 'zh' ? [...new Set(tokenizeChinese(currentWord.word))]
+        .filter(word => word !== currentWord.word && !queued.has(word)) : []
       const valid = (await Promise.all(candidates.map(async word =>
-        await isDictionaryWord(db, word) && !await isWordKnown(db, word) ? word : null,
+        await isDictionaryWord(db, word, targetLanguage) && !await isWordKnown(db, word, targetLanguage) ? word : null,
       ))).filter((word): word is string => Boolean(word))
       setComponentSuggestions(valid)
       setSelectedComponents(new Set())
@@ -887,11 +938,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
       <div className="sense-choice-row">
         <div className="sense-copy">
           {choice.entry && (
-            <span className="sense-word" lang="zh-Hant">
+            <span className="sense-word" lang={targetLanguages[targetLanguage].htmlLang}>
               {choice.entry.t}{choice.entry.t !== choice.entry.s ? ` (${choice.entry.s})` : ''}
             </span>
           )}
-          <span lang={choice.entry?.definitionLanguage === 'zh' || choice.key.startsWith('ai:zh:') ? 'zh-Hant' : undefined}>{choice.definition}</span>
+          <span lang={choice.entry?.definitionLanguage === targetLanguage || choice.key.startsWith(`ai:${targetLanguage}:`) ? targetLanguages[targetLanguage].htmlLang : undefined}>{choice.definition}</span>
           {choice.partOfSpeech && <span className="sense-pos">{choice.partOfSpeech}</span>}
           {choice.entry?.source && <span className="sense-source">{choice.entry.source}</span>}
           {!choice.entry && <span className="sense-source">AI definition</span>}
@@ -907,7 +958,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           {selected && <Check size={18} aria-hidden="true" />}
         </IconButton>
       </div>
-      <PronunciationDetails text={choice.entry?.t ?? currentWord.word} dictionaryReading={choice.entry?.p} />
+      <PronunciationDetails text={choice.entry?.t ?? currentWord.word} targetLanguage={targetLanguage} dictionaryReading={choice.entry?.p} />
     </div>
     )
   }
@@ -918,13 +969,13 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
         <h2>Nuance</h2>
       </div>
       <div className="nuance-card">
-        {(['en', 'zh'] as const).map(language => (
+        {nuanceLanguages.map(language => (
           <div className="nuance-row" key={language}>
             <Button
               className="nuance-expander"
               aria-expanded={nuanceOpen[language]}
-              aria-label={language === 'en' ? 'English nuance' : 'Target-language nuance'}
-              title={language === 'en' ? 'English nuance' : 'Target-language nuance'}
+              aria-label={`${sourceLanguageNames[language]} nuance`}
+              title={`${sourceLanguageNames[language]} nuance`}
               disabled={(loadingTask !== null && nuanceLoading !== language) || loadingLookup || saving || undoing}
               onClick={() => {
                 const opening = !nuanceOpen[language]
@@ -933,12 +984,12 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               }}
             >
               <ChevronRight size={16} aria-hidden="true" />
-              <span>{language === 'en' ? 'EN' : 'TL'}</span>
+              <span>{language.toUpperCase()}</span>
             </Button>
             {nuanceOpen[language] && (
               <div className="nuance-content">
                 {nuanceLoading === language && <p role="status">Looking up…</p>}
-                {nuances[language] && <p lang={language === 'zh' ? 'zh-Hant' : 'en'}>{nuances[language]}</p>}
+                {nuances[language] && <p lang={language === 'en' ? 'en' : targetLanguages[language].htmlLang}>{nuances[language]}</p>}
                 {nuanceErrors[language] && (
                   <div className="empty-definitions">
                     <p role="alert">{nuanceErrors[language]}</p>
@@ -957,6 +1008,10 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
     <div className="review-view">
       <div className="progress-bar-container">
         <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
+      </div>
+
+      <div className="detail-page-toolbar review-page-toolbar">
+        <Button className="detail-page-back" onClick={onExit} disabled={saving || undoing || loadingTask !== null || loadingLookup} startIcon={<ArrowLeft size={18} aria-hidden="true" />}>Back <ShortcutHint id="reviewExit" /></Button>
       </div>
 
       <div className="review-mobile-tools" aria-label="Review panels">
@@ -978,7 +1033,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               <X size={18} aria-hidden="true" />
             </IconButton>
           </div>
-          <ReviewQueue words={reviewWords} currentIndex={currentIndex} />
+          <ReviewQueue words={reviewWords} currentIndex={currentIndex} targetLanguage={targetLanguage} />
         </aside>
 
         <main className="review-shell">
@@ -997,13 +1052,15 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             >
               <Undo2 size={20} aria-hidden="true" />
             </IconButton>
-            <Button className="skip-btn" onClick={onExit} disabled={saving || undoing || loadingTask !== null || loadingLookup}>Exit <ShortcutHint id="reviewExit" /></Button>
           </div>
         </div>
 
         <section className="review-main">
           <div className="review-word-row">
-            <h1 className="word-display">{currentWord.word}</h1>
+            <h1 className="word-display">
+              {headerEntry?.t ?? currentWord.word}
+              {headerEntry && headerEntry.t !== headerEntry.s && <span className="word-display-simplified" lang={targetLanguage === 'zh' ? 'zh-Hans' : 'ja'}> ({headerEntry.s})</span>}
+            </h1>
             <IconButton
               className="tts-btn"
               onClick={() => void play(currentWord.word, 'zh')}
@@ -1015,7 +1072,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
             </IconButton>
           </div>
           <div className="review-word-pronunciation">
-            <PronunciationDetails key={`${currentIndex}:${currentWord.word}`} text={currentWord.word} dictionaryDb={db} />
+            <PronunciationDetails key={`${currentIndex}:${currentWord.word}`} text={headerEntry?.t ?? currentWord.word} targetLanguage={targetLanguage} dictionaryDb={db} defaultOpen={state === 'lookup' && Boolean(headerEntry)} />
           </div>
           <TextField
             className="review-context-input"
@@ -1086,7 +1143,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
               <section className="review-section">
                 <div className="section-heading">
                   <h2>Definitions</h2>
-                  <span>{dictionaryMiss === true ? 'Not found in dictionary' : targetChoices.some(choice => !choice.entry) ? 'No Chinese dictionary definition' : results.length ? 'Dictionary' : ''}</span>
+                  <span>{dictionaryMiss === true ? 'Not found in dictionary' : targetChoices.some(choice => !choice.entry) ? `No ${targetLanguages[targetLanguage].name} dictionary definition` : results.length ? 'Dictionary' : ''}</span>
                 </div>
                 {loadingLookup ? (
                   <p className="lookup-loading" role="status">Looking up definitions…</p>
@@ -1100,7 +1157,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                   </div>
                 ) : (
                   <div className="empty-definitions">
-                    <p>{dictionaryMiss === false ? 'No Chinese definition found in the dictionary.' : 'No Chinese definitions available.'}</p>
+                    <p>{dictionaryMiss === false ? `No ${targetLanguages[targetLanguage].name} definition found in the dictionary.` : `No ${targetLanguages[targetLanguage].name} definitions available.`}</p>
                     {error && <Button className="secondary-btn" variant="outlined" onClick={() => void handleLookup()}>Retry lookup</Button>}
                   </div>
                 )}
@@ -1111,11 +1168,11 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                     disableGutters
                     elevation={0}
                   >
-                    <AccordionSummary aria-label="Show English definitions" title="English definitions" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
-                      <span aria-hidden="true">EN</span>
+                    <AccordionSummary aria-label={`Show ${sourceLanguageNames[sourceLanguage]} definitions`} title={`${sourceLanguageNames[sourceLanguage]} definitions`} expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                      <span aria-hidden="true">{sourceLanguage.toUpperCase()}</span>
                     </AccordionSummary>
                     <AccordionDetails>
-                    {englishLoading && <p role="status">Looking up English definitions…</p>}
+                    {englishLoading && <p role="status">Looking up {sourceLanguageNames[sourceLanguage]} definitions…</p>}
                     {englishError && (
                       <div className="empty-definitions">
                         <p role="alert">{englishError}</p>
@@ -1123,10 +1180,10 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                       </div>
                     )}
                     {hasDictionaryDefinitions && englishChoices.length === 0 && (
-                      <p>No English definition found in the dictionary.</p>
+                      <p>No {sourceLanguageNames[sourceLanguage]} definition found in the dictionary.</p>
                     )}
                     {englishChoices.length > 0 && (
-                      <div className="sense-list" role="group" aria-label="Select English meanings">
+                      <div className="sense-list" role="group" aria-label={`Select ${sourceLanguageNames[sourceLanguage]} meanings`}>
                         {englishChoices.map(renderSenseChoice)}
                       </div>
                     )}
@@ -1182,7 +1239,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                           variant="standard"
                           fullWidth
                         />
-                      ) : <p className="example-text" lang="zh-Hant">{example.sentence}</p>}
+                      ) : <p className="example-text" lang={targetLanguages[targetLanguage].htmlLang}>{example.sentence}</p>}
                       <IconButton
                         className="example-choice"
                         disabled={!example.sentence || saving || undoing}
@@ -1202,15 +1259,15 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
                         aria-label={`Listen to example ${index + 1}`}
                       >{loadingText === example.sentence ? '…' : <Volume2 size={18} aria-hidden="true" />}</IconButton>
                     </div>
-                    <PronunciationDetails text={example.sentence} sentenceWord={currentWord.word} sentenceReadings={exampleReadings}>
+                    <PronunciationDetails text={example.sentence} targetLanguage={targetLanguage} sentenceWord={currentWord.word} sentenceReadings={example.pinyin || example.reading ? [example.pinyin || example.reading || ''] : exampleReadings}>
                       <Accordion
                         className="reveal-details translation-reveal"
                         onChange={(_, expanded) => { if (expanded) void handleTranslation(example.sentence) }}
                         disableGutters
                         elevation={0}
                       >
-                        <AccordionSummary aria-label="Show English translation" title="English translation" expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
-                          <span aria-hidden="true">EN</span>
+                        <AccordionSummary aria-label={`Show ${sourceLanguageNames[sourceLanguage]} translation`} title={`${sourceLanguageNames[sourceLanguage]} translation`} expandIcon={<ChevronRight size={16} aria-hidden="true" />}>
+                          <span aria-hidden="true">{sourceLanguage.toUpperCase()}</span>
                         </AccordionSummary>
                         <AccordionDetails className="reveal-content">
                           {translationLoading[example.sentence] && <p role="status">Translating…</p>}
@@ -1248,6 +1305,7 @@ export function ReviewView({ words, db, alreadyKnownCount, initialIndex = 0, onE
           </div>
           <DictionarySidebar
             db={db}
+            targetLanguage={targetLanguage}
             queuedWords={reviewWords}
             onAddWord={word => setReviewWords(items => items.some(item => item.word === word) ? items : [...items, { word, context: '' }])}
           />

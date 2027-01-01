@@ -1,5 +1,6 @@
 import type { DictEntry } from '../db/dictionary'
 import type { ExampleResponse } from '../api/enrichment'
+import type { SourceLanguage, TargetLanguage } from '../languages'
 
 export interface SenseChoice {
   key: string
@@ -54,11 +55,16 @@ export function createSenseChoices(entries: DictEntry[]): SenseChoice[] {
   return choices
 }
 
-export function groupMeanings(choices: SenseChoice[], englishDefinitions: string[] | null) {
-  const target = choices.filter(choice => !choice.entry || choice.entry.definitionLanguage === 'zh')
-  const localEnglish = choices.filter(choice => choice.entry && choice.entry.definitionLanguage !== 'zh')
+export function groupMeanings(
+  choices: SenseChoice[],
+  englishDefinitions: string[] | null,
+  targetLanguage: TargetLanguage = 'zh',
+  sourceLanguage: SourceLanguage = 'en',
+) {
+  const target = choices.filter(choice => !choice.entry || choice.entry.definitionLanguage === targetLanguage)
+  const localEnglish = choices.filter(choice => choice.entry && choice.entry.definitionLanguage !== targetLanguage)
   const fetchedEnglish: SenseChoice[] = (englishDefinitions ?? []).map((definition, index) => ({
-    key: `ai:en:${index}`,
+    key: `ai:${sourceLanguage}:${index}`,
     entry: null,
     definition,
   }))

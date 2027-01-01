@@ -12,17 +12,19 @@ import {
   type AnkiPreview,
   type VocabularyBuildOptions,
 } from '../api/anki'
-import { importKnownWords, isDictionaryWord } from '../db/dictionary'
+import { getAllKnownWords, importKnownWords, isDictionaryWord } from '../db/dictionary'
+import type { TargetLanguage } from '../languages'
 import './AnkiImportView.css'
 
 interface AnkiVocabularyBuilderProps {
   db: IDBPDatabase<any>
+  targetLanguage: TargetLanguage
   onBack: () => void
 }
 
 type Phase = 'scope' | 'preview'
 
-export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps) {
+export function AnkiVocabularyBuilder({ db, targetLanguage, onBack }: AnkiVocabularyBuilderProps) {
   const [phase, setPhase] = useState<Phase>('scope')
   const [decks, setDecks] = useState<string[]>([])
   const [selectedDecks, setSelectedDecks] = useState<string[]>([])
@@ -120,7 +122,7 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
       validated.push(...direct)
       for (let index = 0; index < sentenceCandidates.length; index += 250) {
         const batch = sentenceCandidates.slice(index, index + 250)
-        const accepted = await Promise.all(batch.map(async word => await isDictionaryWord(db, word.word) ? word : null))
+        const accepted = await Promise.all(batch.map(async word => await isDictionaryWord(db, word.word, targetLanguage) ? word : null))
         validated.push(...accepted.filter(word => word !== null))
         await new Promise(resolve => window.setTimeout(resolve, 0))
       }
@@ -155,15 +157,15 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
       ])
       const leechWords = new Set(leechPreview.words.map(item => item.word))
       const reviewedWords = new Set(reviewedPreview.words.map(item => item.word))
-      const existing = await db.getAll('knownWords')
+      const existing = await getAllKnownWords(db, targetLanguage)
       const removable = existing.filter(item =>
         (item.source === 'anki' || item.source === 'anki-vocabulary-builder')
         && leechWords.has(item.word)
         && !reviewedWords.has(item.word),
       )
       if (removable.length) {
-        const transaction = db.transaction('knownWords', 'readwrite')
-        for (const item of removable) await transaction.store.delete(item.word)
+        const transaction = db.transaction('knownWordsV2', 'readwrite')
+        for (const item of removable) await transaction.store.delete(item.storageKey)
         await transaction.done
       }
       setMessage(`Removed ${removable.length} leech-only word${removable.length === 1 ? '' : 's'} from known vocabulary. ${existing.length - removable.length} known word${existing.length - removable.length === 1 ? ' was' : 's were'} preserved.`)
@@ -189,7 +191,7 @@ export function AnkiVocabularyBuilder({ db, onBack }: AnkiVocabularyBuilderProps
         simplified: word,
         traditional: word,
         source: 'anki-vocabulary-builder',
-      })))
+      })), targetLanguage)
       setMessage(`Added ${added} words to your vocabulary. ${words.length - added} were already known.`)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not import vocabulary.')

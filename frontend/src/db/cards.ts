@@ -6,11 +6,12 @@
  */
 
 import type { IDBPDatabase } from 'idb'
+import type { SourceLanguage } from '../languages'
 import { lookupWithVariants, type DictEntry } from './dictionary'
 import { getEnrichment, type ContextResponse, type ExampleResponse } from '../api/enrichment'
-import { syncGlyphZhNote } from '../api/anki'
+import { syncGlyphNote } from '../api/anki'
 import { getChineseFrequencyRank } from '../api/frequency'
-import { getChinesePronunciation, getSentencePronunciations } from '../api/pronunciation'
+import { getPronunciation, getChinesePronunciation, getSentencePronunciations } from '../api/pronunciation'
 import { pruneSyncedReviewQueue } from './reviewQueue'
 
 // ============================================================
@@ -18,10 +19,13 @@ import { pruneSyncedReviewQueue } from './reviewQueue'
 // ============================================================
 
 export type CardSyncState = 'ready' | 'syncing' | 'synced' | 'failed'
+export type CardMode = 'reading' | 'output'
 
 export interface Card {
   id?: number                  // Auto-generated
-  word: string                 // The word being studied
+  word: string                 // Reading word or source-language output intent
+  cardMode?: CardMode
+  outputPrompt?: string
   traditional: string
   simplified: string
   pinyin: string
@@ -37,7 +41,7 @@ export interface Card {
   
   // Enrichment (optional)
   nuance?: string
-  nuanceTranslations?: { en?: string; zh?: string }
+  nuanceTranslations?: { en?: string; zh?: string; ja?: string }
   collocations?: string[]
   notes?: string
   examples?: ExampleResponse[]
@@ -52,6 +56,7 @@ export interface Card {
   
   // Metadata
   language: 'zh' | 'ja'
+  sourceLanguage?: SourceLanguage
   createdAt: string
   lastReviewed?: string
   reviewCount: number
@@ -211,9 +216,94 @@ export interface CardBatchSyncResult {
 }
 
 export async function completeCardForSync(db: IDBPDatabase<any>, card: Card): Promise<Card> {
-  if (card.language !== 'zh') return card
-
   const completed: Card = { ...card, partOfSpeech: card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech }
+  if (card.language === 'ja') {
+    const sourceLanguage = completed.sourceLanguage ?? 'en'
+    if (completed.cardMode === 'output') {
+      const selected = [...(completed.examples ?? [])]
+        .filter(example => example.syncOrder !== undefined)
+        .sort((first, second) => (first.syncOrder ?? 0) - (second.syncOrder ?? 0))
+      const primary = selected[0] ?? completed.examples?.[0]
+      if (!primary?.sentence) throw new Error('Select at least one Japanese answer before syncing the output card.')
+      completed.traditional = primary.sentence
+      completed.simplified = primary.reading || primary.furigana || primary.pinyin || primary.sentence
+      completed.pinyin = primary.reading || primary.furigana || primary.pinyin || primary.sentence
+      completed.outputPrompt = completed.outputPrompt || completed.word
+      completed.sourceDefinitions = [completed.outputPrompt]
+      completed.definitions = [completed.outputPrompt]
+    } else {
+      completed.pinyin ||= completed.traditional ? (await getPronunciation(completed.traditional, 'ja', completed.pinyin)).pinyin : completed.word
+    }
+    if (!completed.targetDefinitions?.length) {
+      const result = await getEnrichment(db, {
+        word: completed.traditional || completed.word,
+        task: 'definitions',
+        definition: completed.sourceDefinitions?.join('; ') || completed.definitions.join('; '),
+        userContext: completed.context,
+        language: 'ja',
+        sourceLanguage,
+        targetLanguage: 'ja',
+      })
+      if (result.definitions?.[0]) completed.targetDefinitions = [result.definitions[0]]
+    }
+    completed.examples = await Promise.all((completed.examples ?? []).map(async example => {
+      let translation = example.translation
+      if (!translation) {
+        const result = await getEnrichment(db, {
+          word: completed.traditional || completed.word,
+          task: 'translate_example',
+          sentence: example.sentence,
+          language: sourceLanguage,
+          sourceLanguage,
+          targetLanguage: 'ja',
+        })
+        translation = result.translation || ''
+      }
+      return {
+        ...example,
+        translation,
+        pinyin: example.pinyin || example.reading || example.furigana,
+      }
+    }))
+    const nuanceTranslations = { ...completed.nuanceTranslations }
+    if (!nuanceTranslations[sourceLanguage]) {
+      const result = await getEnrichment(db, {
+        word: completed.traditional || completed.word,
+        task: 'nuance',
+        definition: completed.targetDefinitions?.join('; ') || completed.definitions.join('; '),
+        userContext: completed.context,
+        language: sourceLanguage,
+        sourceLanguage,
+        targetLanguage: 'ja',
+      })
+      if (result.nuance) nuanceTranslations[sourceLanguage] = result.nuance
+    }
+    if (Object.keys(nuanceTranslations).length) completed.nuanceTranslations = nuanceTranslations
+    completed.updatedAt = new Date().toISOString()
+    return completed
+  }
+  if (completed.cardMode === 'output') {
+    const selected = [...(completed.examples ?? [])]
+      .filter(example => example.syncOrder !== undefined)
+      .sort((first, second) => (first.syncOrder ?? 0) - (second.syncOrder ?? 0))
+    const primary = selected[0] ?? completed.examples?.[0]
+    if (!primary?.sentence) throw new Error('Select at least one target-language answer before syncing the output card.')
+    completed.examples = completed.examples?.map(example => {
+      if (example.pinyin && example.zhuyin) return example
+      return example
+    })
+    const pronunciation = primary.pinyin && primary.zhuyin
+      ? { pinyin: primary.pinyin, zhuyin: primary.zhuyin }
+      : await getChinesePronunciation(primary.sentence)
+    completed.traditional = primary.sentence
+    completed.pinyin = pronunciation.pinyin
+    completed.zhuyin = pronunciation.zhuyin
+    completed.partOfSpeech = completed.partOfSpeech || '表達'
+    completed.outputPrompt = completed.outputPrompt || completed.word
+    completed.definitions = [completed.outputPrompt]
+    completed.updatedAt = new Date().toISOString()
+    return completed
+  }
   const entries = await lookupWithVariants(db, card.word)
   const choices = entries.flatMap(entry => entry.d.map(definition => ({ entry, definition })))
   choices.sort((first, second) => Number(second.entry.definitionLanguage === 'zh') - Number(first.entry.definitionLanguage === 'zh'))
@@ -400,6 +490,10 @@ export async function completeCardForSync(db: IDBPDatabase<any>, card: Card): Pr
 }
 
 function needsSemanticCompletion(card: Card): boolean {
+  if (card.cardMode === 'output') {
+    return !card.pinyin
+      || !card.examples?.some(example => example.syncOrder === 0)
+  }
   return !card.pinyin
     || (!card.sourceDefinitions?.length && !card.targetDefinitions?.length)
     || (card.examples?.length ?? 0) < 2
@@ -468,30 +562,32 @@ export async function syncCardToAnki(
 ): Promise<Card> {
   const card = await db.get('cards', id) as Card | undefined
   if (!card) throw new Error('The saved card draft could not be found.')
-  if (card.language !== 'zh') throw new Error(`Anki sync is not implemented for ${card.language}.`)
 
   await db.put('cards', { ...card, syncState: 'syncing', syncError: undefined })
   try {
     const completed = await completeCardForSync(db, card)
     await db.put('cards', { ...completed, syncState: 'syncing', syncError: undefined })
-    const knownNoteId = completed.anki?.deck === deck && completed.anki.noteType === 'glyph-zh'
+    const targetNoteType = completed.language === 'ja'
+      ? completed.cardMode === 'output' ? 'glyph-ja-output' : 'glyph-ja'
+      : completed.cardMode === 'output' ? 'glyph-zh-output' : 'glyph-zh'
+    const knownNoteId = completed.anki?.deck === deck && completed.anki.noteType === targetNoteType
       ? completed.anki.noteId
       : undefined
-    const sync = await syncGlyphZhNote(deck, completed, knownNoteId)
+    const sync = await syncGlyphNote(deck, completed, knownNoteId)
     const saved: Card = {
       ...completed,
       syncState: 'synced',
       syncError: undefined,
       anki: {
         deck,
-        noteType: 'glyph-zh',
+        noteType: targetNoteType,
         noteId: sync.noteId,
         cardIds: sync.cardIds,
         syncedAt: new Date().toISOString(),
       },
     }
     await db.put('cards', saved)
-    await pruneSyncedReviewQueue(db)
+    await pruneSyncedReviewQueue(db, completed.language)
     return saved
   } catch (syncError) {
     const message = syncError instanceof Error ? syncError.message : 'Could not sync the card to Anki.'
@@ -514,7 +610,7 @@ export function createCardFromEntry(
     zhuyin?: string
     dictionarySources?: string[]
     context?: ContextResponse
-    nuanceTranslations?: { en?: string; zh?: string }
+    nuanceTranslations?: { en?: string; zh?: string; ja?: string }
     example?: ExampleResponse
     examples?: ExampleResponse[]
     userContext?: string
@@ -548,7 +644,7 @@ export function createCardFromEntry(
     userNotes: enrichment?.userNotes,
     
     // Metadata
-    language: 'zh',
+    language: entry.targetLanguage ?? 'zh',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     reviewCount: 0,

@@ -1,6 +1,17 @@
+import type { TargetLanguage } from '../languages'
+
 export interface ChinesePronunciation {
   pinyin: string
   zhuyin: string
+}
+
+export async function getPronunciation(
+  text: string,
+  language: TargetLanguage,
+  dictionaryReading?: string,
+): Promise<ChinesePronunciation> {
+  if (language === 'ja') return { pinyin: dictionaryReading || '', zhuyin: '' }
+  return getChinesePronunciation(text, dictionaryReading)
 }
 
 export interface WordReadingOverride {

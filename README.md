@@ -4,11 +4,10 @@ mnemo helps turn vocabulary encountered through real-world language exposure
 into useful study material, with less manual work between encountering a word
 and preparing it for Anki.
 
-Today, mnemo is a browser-based tool for preparing Chinese vocabulary from
-single lookups, CSV files, and Anki. It looks words up in CC-CEDICT, supports
-reviewing unfamiliar vocabulary, and keeps editable local drafts separate from
-Anki synchronization. Japanese vocabulary and grammar are longer-term
-directions.
+Today, mnemo is a browser-based tool for preparing Chinese and Japanese
+vocabulary from single lookups, CSV files, and Anki. It uses CC-CEDICT for
+Chinese and JMdict for Japanese, supports reviewing unfamiliar vocabulary, and
+keeps editable local drafts separate from Anki synchronization.
 
 ## Current Workflow
 
@@ -151,8 +150,26 @@ cd ..
 python3 -m unittest discover -s tests
 ```
 
-The first browser visit loads `frontend/public/cedict.json` into IndexedDB.
-The dictionary is cached locally after that.
+The first visit to each study language loads its dictionary into IndexedDB.
+Chinese uses `frontend/public/cedict.json`; Japanese uses the compressed
+`frontend/public/jmdict.json.gzip` index. Both are cached locally.
+
+The Japanese index is derived from EDRDG's JMdict English edition and is
+licensed CC BY-SA 4.0. Keep JMdict/EDRDG attribution with redistributed data.
+Refresh the compact bundled index with:
+
+```bash
+python3 scripts/download_jmdict.py
+```
+
+Japanese drafts retain up to six selected examples locally. Reading drafts sync
+to the 38-field `glyph-ja` model with six sentence, kana-reading, audio, and
+translation slots.
+Output drafts sync to lean Output models with a maximum of three responses:
+`glyph-zh-output` uses 23 fields and `glyph-ja-output` uses 20 fields. Reading
+models retain six-example capacity; Output models contain only prompt,
+context/notes, and the used response, reading, audio, translation, and nuance
+slots.
 
 Optional Wiktionary POS and sense metadata can be prepared from Kaikki's
 Chinese JSONL stream, reduced to CC-CEDICT-overlapping words by default, and
@@ -198,7 +215,7 @@ text is published by Taiwan's Ministry of Education under
 the machine-readable source is [g0v/moedict-data](https://github.com/g0v/moedict-data).
 The original definition text is retained. Browser data is local to each origin.
 
-For Chinese audio, put your Azure Speech resource key in the root `.env` file
+For Chinese and Japanese audio, put your Azure Speech resource key in the root `.env` file
 after `AZURE_SPEECH_KEY=` and set `AZURE_SPEECH_REGION` to your resource's
 region ID. The file is Git-ignored; do not share or commit your key. Start the
 local speech service in another terminal from the project root:
@@ -208,9 +225,9 @@ python3 -m scripts.azure_tts_server
 ```
 
 Restart the Vite server after updating its proxy configuration. The app's
-Chinese listen buttons send text through the local service to Azure Speech,
-randomly choosing `zh-TW-HsiaoChenNeural` (female) or `zh-TW-YunJheNeural`
-(male). We exclude `zh-TW-HsiaoYuNeural` based on listening preference. These
+Listen buttons send text through the local service to Azure Speech. Chinese
+randomly uses `zh-TW-HsiaoChenNeural` or `zh-TW-YunJheNeural`; Japanese randomly
+uses `ja-JP-NanamiNeural` or `ja-JP-KeitaNeural`. These
 requests count toward your Azure Speech quota and require internet access.
 The app caches audio for each exact text in browser Cache Storage, so replaying
 it uses the same recording and voice without another request. There is no
@@ -219,22 +236,21 @@ Browser storage may be cleared or evicted, and is specific to the browser
 profile and origin. It is not a permanent backup. If storage is unavailable,
 audio is cached in memory only for the current session.
 Audio is played in the app and, during synchronization, generated MP3 audio is
-stored in Anki and attached to the `glyph-zh` note's vocabulary and first
-example fields. Japanese playback still uses browser speech.
+stored in Anki and attached to the selected Glyph note type's supported audio
+fields.
 
-For on-demand AI card enrichment in the Chinese review queue, add
+For on-demand AI card enrichment in the selected study language, add
 `AZURE_LUNA_KEY` to the root `.env` file. The default Responses endpoint is
 `https://mnemo-ai.services.ai.azure.com/openai/v1/responses`, using model
 `gpt-6-luna`. Override these with `AZURE_LUNA_ENDPOINT` or
 `AZURE_LUNA_DEPLOYMENT` if your Azure resource uses a different endpoint or
 deployment name. Restart the local Python service after changing `.env`.
 Dictionary lookup uses local sources first. If no entry is found, the service
-requests Chinese definitions from Azure. Choosing **I don't know this** plays
-the word and automatically requests two Traditional Taiwan Mandarin examples;
+requests definitions in the selected target language from Azure. Choosing **I don't know this**
+plays the word and automatically requests examples in Chinese or Japanese;
 the word, available dictionary definitions, and imported context are sent to
-Azure. During lookup, the Nuance card's `EN` and `TL` expanders request English
-and Chinese notes independently; neither is requested until expanded. Results
-are stored in IndexedDB by request and reused on later visits in the same
+Azure. Nuance controls use the selected native/source and target languages;
+results are stored in IndexedDB by language-qualified request and reused on later visits in the same
 browser profile and origin. Pinyin and Zhuyin are generated locally, using
 dictionary readings for the vocabulary and its occurrences in examples when
 available. Multiple dictionary readings are displayed as possibilities; before

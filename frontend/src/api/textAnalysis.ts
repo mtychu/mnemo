@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from 'idb'
 import { sentencePhraseCandidates } from './anki'
 import { isDictionaryWord } from '../db/dictionary'
+import type { TargetLanguage } from '../languages'
 
 export interface AnalyzedTextWord {
   word: string
@@ -26,12 +27,19 @@ function contextFor(line: string, word: string): string {
 export async function analyzePastedText(
   db: IDBPDatabase<any>,
   text: string,
+  targetLanguage: TargetLanguage = 'zh',
 ): Promise<TextAnalysisResult> {
   const candidates = new Map<string, { context: string; exampleSentence: string; occurrences: number }>()
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 
   for (const line of lines) {
-    for (const word of sentencePhraseCandidates(line, 12)) {
+    const candidatesForLine = targetLanguage === 'ja' && 'Segmenter' in Intl
+      ? [...new Intl.Segmenter('ja', { granularity: 'word' }).segment(line)]
+          .filter(segment => segment.isWordLike)
+          .map(segment => segment.segment.trim())
+          .filter(word => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word))
+      : sentencePhraseCandidates(line, 12)
+    for (const word of candidatesForLine) {
       const existing = candidates.get(word)
       if (existing) {
         existing.occurrences += 1
@@ -41,7 +49,7 @@ export async function analyzePastedText(
     }
   }
 
-  const allKnown = await db.getAll('knownWords')
+  const allKnown = await db.getAllFromIndex('knownWordsV2', 'targetLanguage', targetLanguage)
   const knownForms = new Set<string>()
   for (const entry of allKnown) {
     knownForms.add(entry.word)
@@ -61,7 +69,7 @@ export async function analyzePastedText(
         alreadyKnown += 1
         return null
       }
-      if (!await isDictionaryWord(db, word)) {
+      if (!await isDictionaryWord(db, word, targetLanguage)) {
         rejectedCandidates += 1
         return null
       }
@@ -70,6 +78,6 @@ export async function analyzePastedText(
     words.push(...accepted.filter(word => word !== null))
   }
 
-  words.sort((first, second) => second.occurrences - first.occurrences || first.word.localeCompare(second.word, 'zh'))
+  words.sort((first, second) => second.occurrences - first.occurrences || first.word.localeCompare(second.word, targetLanguage === 'ja' ? 'ja' : 'zh'))
   return { words, alreadyKnown, rejectedCandidates }
 }

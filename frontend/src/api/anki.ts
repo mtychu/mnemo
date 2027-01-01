@@ -4,6 +4,9 @@ import { getCachedSpeech } from './speechCache'
 
 const ANKI_CONNECT_URL = 'http://localhost:8765'
 const GLYPH_ZH_MODEL = 'glyph-zh'
+const GLYPH_ZH_OUTPUT_MODEL = 'glyph-zh-output'
+const GLYPH_JA_MODEL = 'glyph-ja'
+const GLYPH_JA_OUTPUT_MODEL = 'glyph-ja-output'
 
 interface AnkiResponse<T> {
   result: T
@@ -342,6 +345,96 @@ const GLYPH_ZH_FIELDS = [
   'nuance_target_language',
 ] as const
 
+const GLYPH_JA_FIELDS = [
+  'index',
+  'vocab',
+  'vocab_reading',
+  'source_language_definition',
+  'target_language_definition',
+  'part_of_speech',
+  'vocab_ruby',
+  'example_sentence',
+  'example_sentence_translation',
+  'example_sentence_2',
+  'example_sentence_translation_2',
+  'example_sentence_3',
+  'example_sentence_translation_3',
+  'vocab_audio',
+  'example_audio',
+  'note_short',
+  'note_full',
+  'cloze_before',
+  'cloze_inside',
+  'cloze_after',
+  'context',
+  'example_sentence_reading',
+  'example_sentence_reading_2',
+  'example_sentence_reading_3',
+  'example_sentence_reading_4',
+  'example_sentence_reading_5',
+  'example_sentence_reading_6',
+  'example_sentence_4',
+  'example_sentence_translation_4',
+  'example_audio_4',
+  'example_sentence_5',
+  'example_sentence_translation_5',
+  'example_audio_5',
+  'example_sentence_6',
+  'example_sentence_translation_6',
+  'example_audio_6',
+  'example_audio_2',
+  'example_audio_3',
+] as const
+
+const GLYPH_JA_OUTPUT_FIELDS = [
+  'index',
+  'part_of_speech',
+  'output_prompt',
+  'context',
+  'note_full',
+  'example_sentence',
+  'example_sentence_translation',
+  'example_sentence_reading',
+  'example_audio',
+  'example_nuance',
+  'example_sentence_2',
+  'example_sentence_translation_2',
+  'example_sentence_reading_2',
+  'example_audio_2',
+  'example_nuance_2',
+  'example_sentence_3',
+  'example_sentence_translation_3',
+  'example_sentence_reading_3',
+  'example_audio_3',
+  'example_nuance_3',
+] as const
+
+const GLYPH_ZH_OUTPUT_FIELDS = [
+  'index',
+  'part_of_speech',
+  'output_prompt',
+  'context',
+  'note_full',
+  'example_sentence',
+  'example_sentence_translation',
+  'example_sentence_pinyin',
+  'example_sentence_zhuyin',
+  'example_audio',
+  'example_nuance',
+  'example_sentence_2',
+  'example_sentence_translation_2',
+  'example_sentence_pinyin_2',
+  'example_sentence_zhuyin_2',
+  'example_audio_2',
+  'example_nuance_2',
+  'example_sentence_3',
+  'example_sentence_translation_3',
+  'example_sentence_pinyin_3',
+  'example_sentence_zhuyin_3',
+  'example_audio_3',
+  'example_nuance_3',
+] as const
+
 function escapeAnkiSearchValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
@@ -366,6 +459,9 @@ function exampleFields(card: Card) {
     translation: fieldValue(example.translation),
     pinyin: fieldValue(example.pinyin),
     zhuyin: fieldValue(example.zhuyin),
+    nuance: example.nuance || example.tone
+      ? `${example.tone ? `${example.tone}: ` : ''}${example.nuance ?? ''}`.trim()
+      : 'N/A',
   }))
 }
 
@@ -384,12 +480,14 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
   const examples = exampleFields(card)
   const sourceDefinitions = card.sourceDefinitions?.length ? card.sourceDefinitions : card.definitions
   const targetDefinitions = card.targetDefinitions ?? []
-  const cloze = clozeFields(card.word, examples[0]?.sentence)
+  const cardMode = card.cardMode ?? 'reading'
+  const vocab = cardMode === 'output' ? examples[0]?.sentence ?? card.word : card.word
+  const cloze = clozeFields(vocab, examples[0]?.sentence)
   return {
     index: card.frequencyRank?.toString() ?? 'N/A',
-    vocab: fieldValue(card.word),
+    vocab: fieldValue(vocab),
     vocab_reading: fieldValue(card.pinyin),
-    vocab_simplified: fieldValue(card.simplified || card.word, card.word),
+    vocab_simplified: fieldValue(card.simplified || vocab, vocab),
     vocab_zhuyin: fieldValue(card.zhuyin),
     source_language_definition: fieldValue(sourceDefinitions.join('; ')),
     target_language_definition: fieldValue(targetDefinitions.join('; ')),
@@ -426,7 +524,7 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
     example_audio_4: 'N/A',
     example_audio_5: 'N/A',
     example_audio_6: 'N/A',
-    note_short: fieldValue(card.nuanceTranslations?.en ?? card.nuance),
+    note_short: fieldValue(card.nuanceTranslations?.[card.sourceLanguage ?? 'en'] ?? card.nuance),
     note_full: fieldValue(card.userNotes),
     nuance_target: fieldValue(card.language === 'zh' ? card.nuanceTranslations?.zh : undefined),
     nuance_source_language: 'EN',
@@ -438,14 +536,117 @@ export function buildGlyphZhFields(card: Card): Record<string, string> {
   }
 }
 
-async function fetchTtsBlob(text: string): Promise<Blob> {
-  return getCachedSpeech(text, async () => {
+export function buildGlyphZhOutputFields(card: Card): Record<string, string> {
+  const examples = exampleFields(card).slice(0, 3)
+  return {
+    index: card.frequencyRank?.toString() ?? 'N/A',
+    part_of_speech: fieldValue(card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech, '-'),
+    output_prompt: fieldValue(card.outputPrompt || card.word),
+    context: fieldValue(card.context),
+    note_full: fieldValue(card.userNotes),
+    example_sentence: examples[0]?.sentence ?? 'N/A',
+    example_sentence_translation: examples[0]?.translation ?? 'N/A',
+    example_sentence_pinyin: examples[0]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin: examples[0]?.zhuyin ?? 'N/A',
+    example_audio: 'N/A',
+    example_nuance: examples[0]?.nuance ?? 'N/A',
+    example_sentence_2: examples[1]?.sentence ?? 'N/A',
+    example_sentence_translation_2: examples[1]?.translation ?? 'N/A',
+    example_sentence_pinyin_2: examples[1]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_2: examples[1]?.zhuyin ?? 'N/A',
+    example_audio_2: 'N/A',
+    example_nuance_2: examples[1]?.nuance ?? 'N/A',
+    example_sentence_3: examples[2]?.sentence ?? 'N/A',
+    example_sentence_translation_3: examples[2]?.translation ?? 'N/A',
+    example_sentence_pinyin_3: examples[2]?.pinyin ?? 'N/A',
+    example_sentence_zhuyin_3: examples[2]?.zhuyin ?? 'N/A',
+    example_audio_3: 'N/A',
+    example_nuance_3: examples[2]?.nuance ?? 'N/A',
+  }
+}
+
+export function buildGlyphJaOutputFields(card: Card): Record<string, string> {
+  const examples = exampleFields(card).slice(0, 3)
+  return {
+    index: card.frequencyRank?.toString() ?? 'N/A',
+    part_of_speech: fieldValue(card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech, '-'),
+    output_prompt: fieldValue(card.outputPrompt || card.word),
+    context: fieldValue(card.context),
+    note_full: fieldValue(card.userNotes),
+    example_sentence: examples[0]?.sentence ?? 'N/A',
+    example_sentence_translation: examples[0]?.translation ?? 'N/A',
+    example_sentence_reading: examples[0]?.pinyin ?? 'N/A',
+    example_audio: 'N/A',
+    example_nuance: examples[0]?.nuance ?? 'N/A',
+    example_sentence_2: examples[1]?.sentence ?? 'N/A',
+    example_sentence_translation_2: examples[1]?.translation ?? 'N/A',
+    example_sentence_reading_2: examples[1]?.pinyin ?? 'N/A',
+    example_audio_2: 'N/A',
+    example_nuance_2: examples[1]?.nuance ?? 'N/A',
+    example_sentence_3: examples[2]?.sentence ?? 'N/A',
+    example_sentence_translation_3: examples[2]?.translation ?? 'N/A',
+    example_sentence_reading_3: examples[2]?.pinyin ?? 'N/A',
+    example_audio_3: 'N/A',
+    example_nuance_3: examples[2]?.nuance ?? 'N/A',
+  }
+}
+
+export function buildGlyphJaFields(card: Card): Record<string, string> {
+  const examples = exampleFields(card)
+  const sourceDefinitions = card.sourceDefinitions?.length ? card.sourceDefinitions : card.definitions
+  const targetDefinitions = card.targetDefinitions ?? []
+  const vocab = card.cardMode === 'output' ? card.traditional || examples[0]?.sentence || card.word : card.word
+  const cloze = clozeFields(vocab, examples[0]?.sentence)
+  return {
+    index: card.frequencyRank?.toString() ?? 'N/A',
+    vocab: fieldValue(vocab),
+    vocab_reading: fieldValue(card.pinyin),
+    source_language_definition: fieldValue(sourceDefinitions.join('; ')),
+    target_language_definition: fieldValue(targetDefinitions.join('; ')),
+    part_of_speech: fieldValue(card.partOfSpeech === 'N/A' ? undefined : card.partOfSpeech, '-'),
+    vocab_ruby: card.pinyin ? `${vocab}[${card.pinyin}]` : vocab,
+    example_sentence: examples[0]?.sentence ?? 'N/A',
+    example_sentence_translation: examples[0]?.translation ?? 'N/A',
+    example_sentence_2: examples[1]?.sentence ?? 'N/A',
+    example_sentence_translation_2: examples[1]?.translation ?? 'N/A',
+    example_sentence_3: examples[2]?.sentence ?? 'N/A',
+    example_sentence_translation_3: examples[2]?.translation ?? 'N/A',
+    example_sentence_4: examples[3]?.sentence ?? 'N/A',
+    example_sentence_translation_4: examples[3]?.translation ?? 'N/A',
+    example_sentence_5: examples[4]?.sentence ?? 'N/A',
+    example_sentence_translation_5: examples[4]?.translation ?? 'N/A',
+    example_sentence_6: examples[5]?.sentence ?? 'N/A',
+    example_sentence_translation_6: examples[5]?.translation ?? 'N/A',
+    example_sentence_reading: examples[0]?.pinyin ?? 'N/A',
+    example_sentence_reading_2: examples[1]?.pinyin ?? 'N/A',
+    example_sentence_reading_3: examples[2]?.pinyin ?? 'N/A',
+    example_sentence_reading_4: examples[3]?.pinyin ?? 'N/A',
+    example_sentence_reading_5: examples[4]?.pinyin ?? 'N/A',
+    example_sentence_reading_6: examples[5]?.pinyin ?? 'N/A',
+    vocab_audio: 'N/A',
+    example_audio_2: 'N/A',
+    example_audio_3: 'N/A',
+    example_audio_4: 'N/A',
+    example_audio_5: 'N/A',
+    example_audio_6: 'N/A',
+    example_audio: 'N/A',
+    note_short: fieldValue(card.nuanceTranslations?.[card.sourceLanguage ?? 'en'] ?? card.nuance),
+    note_full: fieldValue(card.userNotes),
+    cloze_before: cloze.before,
+    cloze_inside: cloze.inside,
+    cloze_after: cloze.after,
+    context: fieldValue(card.context),
+  }
+}
+
+async function fetchTtsBlob(text: string, language: 'zh' | 'ja'): Promise<Blob> {
+  return getCachedSpeech(`${language}:${text}`, async () => {
     let response: Response
     try {
       response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, language }),
       })
     } catch {
       throw new Error('Could not reach the speech service. Start it with `python3 -m scripts.azure_tts_server`.')
@@ -476,11 +677,11 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary)
 }
 
-async function storeAudio(text: string, kind: 'word' | 'example'): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${kind}:${text}`))
+async function storeAudio(text: string, kind: 'word' | 'example', language: 'zh' | 'ja'): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${language}:${kind}:${text}`))
   const hash = Array.from(new Uint8Array(digest)).slice(0, 12).map(byte => byte.toString(16).padStart(2, '0')).join('')
   const filename = `mnemo-${kind}-${hash}.mp3`
-  const audio = await fetchTtsBlob(text)
+  const audio = await fetchTtsBlob(text, language)
   const stored = await invoke<string>('storeMediaFile', {
     filename,
     data: await blobToBase64(audio),
@@ -496,39 +697,48 @@ async function senseTag(card: Card): Promise<string | undefined> {
   return `mnemo-sense-${hash}`
 }
 
-export async function syncGlyphZhNote(deck: string, card: Card, knownNoteId?: number): Promise<AnkiNoteSync> {
-  const modelFields = await invoke<string[]>('modelFieldNames', { modelName: GLYPH_ZH_MODEL })
-  const missingFields = GLYPH_ZH_FIELDS.filter(field => !modelFields.includes(field))
+export async function syncGlyphNote(deck: string, card: Card, knownNoteId?: number): Promise<AnkiNoteSync> {
+  const modelName = card.language === 'ja'
+    ? card.cardMode === 'output' ? GLYPH_JA_OUTPUT_MODEL : GLYPH_JA_MODEL
+    : card.cardMode === 'output' ? GLYPH_ZH_OUTPUT_MODEL : GLYPH_ZH_MODEL
+  const expectedFields = card.language === 'ja'
+    ? card.cardMode === 'output' ? GLYPH_JA_OUTPUT_FIELDS : GLYPH_JA_FIELDS
+    : card.cardMode === 'output' ? GLYPH_ZH_OUTPUT_FIELDS : GLYPH_ZH_FIELDS
+  const modelFields = await invoke<string[]>('modelFieldNames', { modelName })
+  const missingFields = expectedFields.filter(field => !modelFields.includes(field))
   if (missingFields.length) {
-    throw new Error(`glyph-zh is missing fields: ${missingFields.join(', ')}`)
+    throw new Error(`${modelName} is missing fields: ${missingFields.join(', ')}`)
   }
 
   const liveKnownNote = knownNoteId
     ? await invoke<Array<{ noteId: number; modelName: string }>>('notesInfo', { notes: [knownNoteId] })
     : []
   const tag = await senseTag(card)
-  const existing = liveKnownNote.length && liveKnownNote[0].modelName === GLYPH_ZH_MODEL
+  const existing = liveKnownNote.length && liveKnownNote[0].modelName === modelName
     ? [knownNoteId as number]
     : await invoke<number[]>('findNotes', {
         query: tag
-          ? `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" tag:${tag}`
-          : `deck:"${escapeAnkiSearchValue(deck)}" note:"${GLYPH_ZH_MODEL}" "vocab:${escapeAnkiSearchValue(card.word)}"`,
+          ? `deck:"${escapeAnkiSearchValue(deck)}" note:"${modelName}" tag:${tag}`
+          : `deck:"${escapeAnkiSearchValue(deck)}" note:"${modelName}" "vocab:${escapeAnkiSearchValue(card.word)}"`,
       })
   if (existing.length > 1) {
-    throw new Error(`More than one glyph-zh note exists for ${card.word} in ${deck}.`)
+    throw new Error(`More than one ${modelName} note exists for ${card.word} in ${deck}.`)
   }
 
   const examples = exampleFields(card)
+  const outputMode = card.cardMode === 'output'
+  const vocabText = outputMode ? examples[0]?.sentence ?? card.word : card.word
   const [vocabAudio, exampleAudio] = await Promise.all([
-    storeAudio(card.word, 'word'),
+    outputMode ? Promise.resolve('N/A') : storeAudio(vocabText, 'word', card.language),
     examples[0]?.sentence && examples[0].sentence !== 'N/A'
-      ? storeAudio(examples[0].sentence, 'example')
+      ? storeAudio(examples[0].sentence, 'example', card.language)
       : Promise.resolve('N/A'),
   ])
   const fields = {
-    ...buildGlyphZhFields(card),
-    vocab_audio: vocabAudio,
-    example_audio: exampleAudio,
+    ...(card.language === 'ja'
+      ? card.cardMode === 'output' ? buildGlyphJaOutputFields(card) : buildGlyphJaFields(card)
+      : card.cardMode === 'output' ? buildGlyphZhOutputFields(card) : buildGlyphZhFields(card)),
+    ...(outputMode ? { example_audio: exampleAudio } : { vocab_audio: vocabAudio, example_audio: exampleAudio }),
   }
   let noteId = existing[0]
   if (noteId !== undefined) {
@@ -537,7 +747,7 @@ export async function syncGlyphZhNote(deck: string, card: Card, knownNoteId?: nu
     const created = await invoke<number | null>('addNote', {
       note: {
         deckName: deck,
-        modelName: GLYPH_ZH_MODEL,
+        modelName,
         fields,
         options: {
           allowDuplicate: true,
@@ -554,4 +764,4 @@ export async function syncGlyphZhNote(deck: string, card: Card, knownNoteId?: nu
   return { noteId, cardIds }
 }
 
-export const createGlyphZhNote = syncGlyphZhNote
+export const createGlyphZhNote = syncGlyphNote

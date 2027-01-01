@@ -1,85 +1,21 @@
-.word-detail {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 6px 6px 0 0;
-  max-width: 640px;
-  width: 100%;
-  max-height: 85vh;
-  overflow-y: auto;
-  padding: 24px 20px 32px;
+.word-detail.word-detail-page {
+  width: min(100%, 760px);
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: 28px 20px 48px;
   position: relative;
-  animation: slideUp 0.2s ease;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-.word-detail .close-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px 8px;
-  line-height: 1;
+  background: var(--bg);
+  color: var(--text);
 }
 
 /* Word header */
 .word-header {
-  text-align: center;
   margin-bottom: 24px;
+  text-align: left;
 }
 
-.word-main {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.word-header .traditional {
-  font-size: 3rem;
-  font-weight: 500;
-  color: var(--text-h);
-  font-family: var(--cjk-serif);
-}
-
-.word-header .simplified {
-  font-size: 1.25rem;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
-
-.word-header .pinyin {
-  font-size: 1.125rem;
-  color: var(--accent);
-  font-family: var(--mono);
-  margin-top: 8px;
-}
-
-.word-header .tts-btn {
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  cursor: pointer;
-  padding: 4px;
-  opacity: 0.7;
-  transition: opacity 0.2s;
-}
-
-.word-header .tts-btn:hover {
-  opacity: 1;
+.word-header .review-word-pronunciation {
+  margin-top: 0;
 }
 
 .word-detail .tts-btn {
@@ -230,24 +166,24 @@
   cursor: pointer;
 }
 
+.lookup-definition-disclosure.MuiAccordion-root {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+
+.lookup-definition-disclosure.MuiAccordion-root::before { display: none; }
+.lookup-definition-disclosure .MuiAccordionSummary-root { min-height: 34px; padding: 0; }
+.lookup-definition-disclosure .MuiAccordionSummary-content { margin: 4px 0; color: var(--text-muted); font-size: 0.8rem; }
+.lookup-definition-disclosure .MuiAccordionDetails-root { padding: 0 0 4px; }
+
 .ai-definition-choices {
   display: grid;
   gap: 8px;
-  margin: 12px 0 0;
-  padding: 12px 0 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-}
-
-.ai-definition-choices legend {
-  padding: 0 5px;
-  color: var(--text-muted);
-  font-family: var(--sans);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .ai-definition-choices label {

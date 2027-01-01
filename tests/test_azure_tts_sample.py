@@ -21,7 +21,7 @@ class AzureSpeechSampleTests(unittest.TestCase):
         self.assertEqual(speak.attrib["{http://www.w3.org/XML/1998/namespace}lang"], "zh-TW")
         self.assertEqual(request.full_url, "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1")
         self.assertEqual(request.get_header("Ocp-apim-subscription-key"), "test-key")
-        self.assertEqual(request.get_header("X-microsoft-outputformat"), "riff-24khz-16bit-mono-pcm")
+        self.assertEqual(request.get_header("X-microsoft-outputformat"), "audio-24khz-48kbitrate-mono-mp3")
 
     def test_invalid_region_is_rejected(self):
         with self.assertRaises(ValueError):
